@@ -115,7 +115,7 @@ img { max-width: 100%; display: block; }
 .toast-stack {
   position: fixed;
   right: 16px;
-  bottom: 16px;
+  top: 76px;
   display: flex;
   flex-direction: column;
   gap: 8px;

@@ -1177,13 +1177,23 @@ if (window.matchMedia('(pointer: coarse)').matches) {
   els.text.readOnly = true;
   els.text.inputMode = 'none';
 }
+function keepLatestVisible() {
+  requestAnimationFrame(() => {
+    els.messages.scrollTop = els.messages.scrollHeight;
+  });
+}
 document.getElementById('btn-keyboard').addEventListener('click', () => {
   if (state.keyboard.isOpen()) state.keyboard.close();
   else state.keyboard.open();
+  keepLatestVisible();
 });
-els.text.addEventListener('focus', () => {
-  if (window.matchMedia('(pointer: coarse)').matches) state.keyboard.open();
-});
+function openSiteKeyboard() {
+  if (!window.matchMedia('(pointer: coarse)').matches) return;
+  state.keyboard.open();
+  keepLatestVisible();
+}
+els.text.addEventListener('focus', openSiteKeyboard);
+els.text.addEventListener('pointerdown', openSiteKeyboard);
 document.getElementById('btn-emoji').addEventListener('click', () => {
   const existing = document.querySelector('.emoji-pop');
   if (existing) {
