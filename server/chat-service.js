@@ -286,6 +286,7 @@ function serializeMessage(message, viewerId) {
     attachmentPath: deletedForAll ? null : message.attachment_path,
     durationMs: message.duration_ms,
     createdAt: message.created_at,
+    editedAt: deletedForAll ? null : message.edited_at || null,
     deletedForAll,
     forwarded: Boolean(message.forwarded),
     replyTo: replyPreview(message.reply_to_id),
@@ -541,6 +542,14 @@ function markChatRead(chatId, userId) {
   return { stamp, messageIds: changed };
 }
 
+function editMessage(message, content) {
+  const stamp = nowIso();
+  getDb()
+    .prepare('UPDATE messages SET content = ?, edited_at = ? WHERE id = ?')
+    .run(content, stamp, message.id);
+  return getDb().prepare('SELECT * FROM messages WHERE id = ?').get(message.id);
+}
+
 function deleteForAll(message, actorId) {
   const db = getDb();
   withTransaction(() => {
@@ -683,6 +692,7 @@ module.exports = {
   listChatPhotos,
   serializeMessage,
   insertMessage,
+  editMessage,
   markDelivered,
   markChatRead,
   deleteForAll,

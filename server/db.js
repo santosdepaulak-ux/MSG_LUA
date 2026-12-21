@@ -228,6 +228,9 @@ function applySchema(database) {
   if (!msgCols.includes('forwarded')) {
     database.exec('ALTER TABLE messages ADD COLUMN forwarded INTEGER NOT NULL DEFAULT 0');
   }
+  if (!msgCols.includes('edited_at')) {
+    database.exec('ALTER TABLE messages ADD COLUMN edited_at TEXT');
+  }
   database.exec(`
     CREATE TABLE IF NOT EXISTS stickers (
       id INTEGER PRIMARY KEY AUTOINCREMENT,

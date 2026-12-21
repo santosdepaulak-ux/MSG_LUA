@@ -241,6 +241,41 @@ router.post('/:id/forward', (req, res) => {
   }
 });
 
+router.post('/:id/edit', (req, res) => {
+  try {
+    const messageId = Number(req.params.id);
+    const dbMessage = require('../db').getDb().prepare('SELECT * FROM messages WHERE id = ?').get(messageId);
+    if (!dbMessage || !chatService.isMember(dbMessage.chat_id, req.user.id)) {
+      return res.status(404).json({ error: 'Mensagem não encontrada.' });
+    }
+    if (dbMessage.sender_id !== req.user.id) {
+      return res.status(403).json({ error: 'Só o autor pode editar a mensagem.' });
+    }
+    if (dbMessage.deleted_for_all || dbMessage.type !== 'text') {
+      return res.status(400).json({ error: 'Só é possível editar uma mensagem de texto.' });
+    }
+    const content = String(req.body.content || '').replace(/\r\n/g, '\n').trim();
+    if (!content || content.length > 4000) {
+      return res.status(400).json({ error: 'Escreva uma mensagem de até 4000 caracteres.' });
+    }
+    const updated = content === dbMessage.content ? dbMessage : chatService.editMessage(dbMessage, content);
+    if (content !== dbMessage.content) scheduleBackup('editar mensagem');
+    const io = req.app.get('io');
+    if (io && content !== dbMessage.content) {
+      io.to(`chat:${dbMessage.chat_id}`).emit('message:edited', {
+        chatId: dbMessage.chat_id,
+        messageId: dbMessage.id,
+        content: updated.content,
+        editedAt: updated.edited_at,
+      });
+    }
+    res.json({ message: chatService.serializeMessage(updated, req.user.id) });
+  } catch (err) {
+    console.error('[messages] edit', err);
+    res.status(500).json({ error: 'Não foi possível editar a mensagem.' });
+  }
+});
+
 router.post('/:id/delete', (req, res) => {
   try {
     const messageId = Number(req.params.id);

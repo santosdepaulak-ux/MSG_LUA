@@ -52,7 +52,7 @@ No perfil, cada pessoa pode criar um código numérico de bloqueio. Com o códig
 2. Em **Nova conversa**, abra o outro usuário e envie texto, foto ou áudio. No computador, cole uma print com Ctrl+V ou arraste a foto para a conversa. A prévia aparece antes do envio. A lupa busca uma frase dentro da conversa, e o nome no topo abre as fotos já enviadas. O texto que você ainda não mandou fica guardado como rascunho daquela conversa. No áudio, a onda mostra o trecho e o botão de velocidade alterna 1x, 1,5x e 2x.
 3. Os tiques mostram envio, entrega e leitura. O cabeçalho mostra online ou o último horário visto.
 4. Em uma foto, marque **Visualização única** antes de enviar. O destinatário abre uma vez; depois a imagem some do chat e permanece no painel admin.
-5. Toque em uma mensagem para responder, encaminhar, copiar ou apagar. No celular, deslize a mensagem para a direita para responder.
+5. Toque em uma mensagem para responder, encaminhar, copiar, editar ou apagar. Só o autor edita o próprio texto, e a bolha passa a mostrar “editada”. No celular, deslize a mensagem para a direita para responder.
 6. No celular, o campo de mensagem usa o teclado do próprio aparelho, como o do iPhone. O texto continua visível enquanto você escreve. O botão de figurinhas envia as figurinhas do pacote Lua ou uma imagem que você adicionar.
 7. Nas configurações, ative as notificações do navegador e use Adicionar à tela de início. No iPhone, abra o app pelo ícone da tela de início: a sessão do Safari é recuperada e as conversas carregam. Se o ícone antigo continuar na tela, remova-o e adicione de novo para aparecer o panda.
 8. Use o sino no cabeçalho para silenciar a conversa. A preferência continua depois de reiniciar.

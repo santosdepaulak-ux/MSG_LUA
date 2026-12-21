@@ -22,6 +22,8 @@ const state = {
   recording: false,
   typingTimer: null,
   replyTo: null,
+  editing: null,
+  editDraft: '',
   keyboard: null,
   renderedIds: new Set(),
   searchHits: [],
@@ -202,6 +204,10 @@ function connect() {
   state.socket = connectSocket();
   state.socket.on('connect_error', () => toast('Sem conexão em tempo real.', 'error'));
   state.socket.on('message:new', (message) => onIncoming(message));
+  state.socket.on('message:edited', (payload) => {
+    if (payload.chatId === state.activeId) applyEditedMessage(payload);
+    refreshChats().catch(() => {});
+  });
   state.socket.on('message:deleted', (payload) => {
     if (payload.scope === 'all' && payload.chatId === state.activeId) {
       const found = state.messages.find((item) => item.id === payload.messageId);
@@ -324,6 +330,7 @@ async function onIncoming(message) {
 }
 
 async function openChat(chatId) {
+  if (state.editing) cancelEdit();
   if (state.activeId && state.activeId !== chatId) saveDraft(state.activeId, els.text.value);
   state.activeId = chatId;
   state.renderedIds = new Set();
@@ -475,6 +482,12 @@ function renderMessages(scroll) {
     foot.className = 'foot';
     const time = document.createElement('time');
     time.textContent = formatTime(message.createdAt);
+    if (message.editedAt && !message.deletedForAll) {
+      const edited = document.createElement('span');
+      edited.className = 'edited';
+      edited.textContent = 'editada';
+      foot.appendChild(edited);
+    }
     foot.appendChild(time);
     if (mine && !message.deletedForAll) {
       const ticks = document.createElement('span');
@@ -594,8 +607,8 @@ function openMessageMenu(event, message) {
   document.querySelectorAll('.menu').forEach((node) => node.remove());
   const menu = document.createElement('div');
   menu.className = 'menu';
-  menu.style.left = `${Math.min(event.clientX, window.innerWidth - 200)}px`;
-  menu.style.top = `${Math.min(event.clientY, window.innerHeight - 140)}px`;
+  menu.style.left = `${event.clientX}px`;
+  menu.style.top = `${event.clientY}px`;
   const add = (label, fn) => {
     const btn = document.createElement('button');
     btn.type = 'button';
@@ -628,11 +641,17 @@ function openMessageMenu(event, message) {
       toast('Texto copiado.');
     });
   }
+  if (message.senderId === state.me.id && message.type === 'text' && !message.deletedForAll && typeof message.id === 'number') {
+    add('Editar', () => startEdit(message));
+  }
   if (message.senderId === state.me.id && !message.deletedForAll) {
     add('Apagar para todos', () => deleteMessage(message, 'all'));
   }
   add('Apagar para mim', () => deleteMessage(message, 'me'));
   document.body.appendChild(menu);
+  const rect = menu.getBoundingClientRect();
+  menu.style.left = `${Math.max(8, Math.min(event.clientX, window.innerWidth - rect.width - 8))}px`;
+  menu.style.top = `${Math.max(8, Math.min(event.clientY, window.innerHeight - rect.height - 8))}px`;
   const closer = (ev) => {
     if (!menu.contains(ev.target)) {
       menu.remove();
@@ -738,7 +757,102 @@ async function openForward(message) {
   });
 }
 
+function applyEditedMessage(payload) {
+  const messageId = payload.messageId || payload.id;
+  const found = state.messages.find((item) => item.id === messageId);
+  if (found) {
+    found.content = payload.content;
+    found.editedAt = payload.editedAt;
+  }
+  state.messages.forEach((item) => {
+    if (item.replyTo && item.replyTo.id === messageId) item.replyTo.preview = payload.content;
+  });
+  if (state.replyTo && state.replyTo.id === messageId) {
+    state.replyTo.content = payload.content;
+    renderReplyBar();
+  }
+  renderMessages(false);
+}
+
+function startEdit(message) {
+  if (state.recording) {
+    toast('Termine ou cancele o áudio antes de editar.');
+    return;
+  }
+  if (!state.editing) state.editDraft = els.text.value;
+  state.editing = message;
+  clearReply();
+  renderEditBar();
+  els.text.value = message.content || '';
+  resizeComposer();
+  els.text.focus();
+}
+
+function cancelEdit() {
+  if (!state.editing) return;
+  state.editing = null;
+  els.text.value = state.editDraft || '';
+  state.editDraft = '';
+  renderEditBar();
+  resizeComposer();
+}
+
+function renderEditBar() {
+  const bar = document.getElementById('edit-bar');
+  if (!bar) return;
+  bar.replaceChildren();
+  if (!state.editing) {
+    bar.classList.add('hidden');
+    return;
+  }
+  bar.classList.remove('hidden');
+  const text = document.createElement('div');
+  const title = document.createElement('strong');
+  title.textContent = 'Editando mensagem';
+  const snippet = document.createElement('div');
+  snippet.textContent = state.editing.content || '';
+  text.append(title, snippet);
+  const close = document.createElement('button');
+  close.type = 'button';
+  close.className = 'ghost';
+  close.textContent = 'Cancelar';
+  close.addEventListener('click', cancelEdit);
+  bar.append(text, close);
+}
+
+async function saveEdit() {
+  const content = els.text.value.trim();
+  if (!state.editing) return;
+  if (!content) {
+    toast('A mensagem não pode ficar vazia.', 'error');
+    return;
+  }
+  if (content.length > 4000) {
+    toast('Escreva uma mensagem de até 4000 caracteres.', 'error');
+    return;
+  }
+  const messageId = state.editing.id;
+  try {
+    const data = await api(`/api/messages/${messageId}/edit`, { method: 'POST', json: { content } });
+    applyEditedMessage(data.message);
+    state.editing = null;
+    els.text.value = state.editDraft || '';
+    state.editDraft = '';
+    renderEditBar();
+    resizeComposer();
+    if (state.activeId) saveDraft(state.activeId, els.text.value);
+    renderChatList();
+    refreshChats().catch(() => {});
+  } catch (err) {
+    toast(err.message, 'error');
+  }
+}
+
 async function sendText() {
+  if (state.editing) {
+    await saveEdit();
+    return;
+  }
   const content = els.text.value.trim();
   if (!content || !state.activeId) return;
   const replyToId = state.replyTo ? state.replyTo.id : null;
@@ -1551,7 +1665,7 @@ if (window.visualViewport) {
 
 els.text.addEventListener('input', () => {
   resizeComposer();
-  if (state.activeId) saveDraft(state.activeId, els.text.value);
+  if (state.activeId && !state.editing) saveDraft(state.activeId, els.text.value);
   if (!state.socket || !state.activeId) return;
   state.socket.emit('typing', { chatId: state.activeId, typing: true });
   clearTimeout(state.typingTimer);
@@ -1592,6 +1706,7 @@ document.getElementById('btn-lock-chat').addEventListener('click', () => {
 });
 document.getElementById('btn-members').addEventListener('click', openMembers);
 document.getElementById('btn-back').addEventListener('click', () => {
+  if (state.editing) cancelEdit();
   if (state.activeId) saveDraft(state.activeId, els.text.value);
   els.shell.classList.remove('chat-open');
   renderChatList();

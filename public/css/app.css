@@ -555,6 +555,8 @@ button.chat-title {
 }
 .quote strong { display: block; color: var(--accent); font-size: 0.78rem; }
 .quote span, .forwarded { color: var(--muted); font-size: 0.78rem; }
+.edited { font-style: italic; }
+.edit-bar { border-left-color: #ffe08a; }
 .forwarded { font-style: italic; margin-bottom: 4px; }
 .site-keyboard {
   position: relative;
