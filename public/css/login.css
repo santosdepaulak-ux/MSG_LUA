@@ -56,4 +56,21 @@ input:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-so
   font-size: 0.78rem;
   line-height: 1.4;
 }
+.saved-accounts {
+  display: grid;
+  gap: 8px;
+  margin: 0 0 16px;
+}
+.saved-accounts h2 { margin: 0 0 4px; }
+.account-btn {
+  width: 100%;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 12px 13px;
+  background: var(--input);
+  color: inherit;
+  text-align: left;
+}
+.account-btn strong { display: block; }
+.account-btn small { color: var(--muted); }
 .hidden { display: none !important; }

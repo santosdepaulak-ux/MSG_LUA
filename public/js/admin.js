@@ -1,5 +1,6 @@
 import { api, getToken, setToken, toast, mediaUrl, formatDateTime, renderAvatar, restoreSession } from './api.js';
 import { ensureAppOpen, lockApp } from './gate.js';
+import { forgetAccount, rememberAccount } from './accounts.js';
 
 const tabs = {
   media: document.getElementById('tab-media'),
@@ -21,6 +22,7 @@ async function boot() {
       location.replace('/app');
       return;
     }
+    rememberAccount(me.user, me.token || getToken());
     await loadMedia();
   } catch {
     setToken(null);
@@ -450,8 +452,18 @@ document.getElementById('btn-lock').addEventListener('click', () => {
   document.body.appendChild(backdrop);
 });
 
+document.getElementById('btn-switch').addEventListener('click', () => {
+  location.href = '/?trocar=1';
+});
+
 document.getElementById('btn-logout').addEventListener('click', async () => {
+  let username = '';
+  try {
+    const me = await api('/api/auth/me');
+    username = me.user.username;
+  } catch { /* a sessão já pode ter caído */ }
   try { await api('/api/auth/logout', { method: 'POST', json: {} }); } catch { /* ignore */ }
+  forgetAccount(username);
   setToken(null);
   location.replace('/');
 });

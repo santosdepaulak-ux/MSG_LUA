@@ -87,7 +87,8 @@ function pageUser(req) {
 
 app.get(['/', '/registrar'], (req, res) => {
   const loaded = pageUser(req);
-  if (loaded) {
+  const switching = req.query.trocar === '1';
+  if (loaded && !switching) {
     return res.redirect(loaded.user.role === 'admin' ? '/admin' : '/app');
   }
   res.sendFile(path.join(PUBLIC_DIR, 'index.html'));

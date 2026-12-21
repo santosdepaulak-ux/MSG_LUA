@@ -7,6 +7,7 @@ import {
 } from './notifications.js';
 import { createRecorder, renderAudioPlayer } from './audio.js';
 import { ensureAppOpen, lockApp } from './gate.js';
+import { forgetAccount, rememberAccount } from './accounts.js';
 
 const state = {
   me: null,
@@ -56,6 +57,7 @@ async function boot() {
     }
     state.me = me.user;
     state.settings = me.settings;
+    rememberAccount(me.user, me.token || getToken());
     applyTheme(me.settings.theme);
     renderMe();
     await refreshChats();
@@ -1020,12 +1022,22 @@ async function openProfile() {
         toast(err.message, 'error');
       }
     });
+    const switchAccount = document.createElement('button');
+    switchAccount.className = 'solid';
+    switchAccount.type = 'button';
+    switchAccount.textContent = 'Trocar de conta';
+    switchAccount.addEventListener('click', () => {
+      rememberAccount(state.me, getToken());
+      location.href = '/?trocar=1';
+    });
     const logout = document.createElement('button');
     logout.className = 'ghost';
     logout.type = 'button';
     logout.textContent = 'Sair';
     logout.addEventListener('click', async () => {
+      const username = state.me && state.me.username;
       try { await api('/api/auth/logout', { method: 'POST', json: {} }); } catch { /* ignore */ }
+      forgetAccount(username);
       setToken(null);
       location.replace('/');
     });
@@ -1058,7 +1070,7 @@ async function openProfile() {
         toast('App adicionado.');
       }
     });
-    sheet.append(avatar, file, fileLabel, userLine, stats, name, saveName, current, next, savePass, lockTitle, lockPass, lockCode, lockConfirm, saveLock, removeLock, sound, desktop, theme, notifyBtn, install, logout);
+    sheet.append(avatar, file, fileLabel, userLine, stats, name, saveName, current, next, savePass, lockTitle, lockPass, lockCode, lockConfirm, saveLock, removeLock, sound, desktop, theme, notifyBtn, install, switchAccount, logout);
   });
 }
 
