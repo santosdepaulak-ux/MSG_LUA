@@ -1,0 +1,101 @@
+const fs = require('fs');
+const express = require('express');
+const { requireAuth, requireUser } = require('../auth');
+const chatService = require('../chat-service');
+const { getDb } = require('../db');
+const { resolveUpload, resolveSingleView, contentTypeFor } = require('../media');
+
+const router = express.Router();
+
+function sendFile(res, filePath, mime, downloadName) {
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('Cache-Control', 'private, no-store');
+  res.setHeader('Content-Type', mime || contentTypeFor(filePath));
+  if (downloadName) {
+    res.setHeader('Content-Disposition', `attachment; filename="${downloadName}"`);
+  }
+  fs.createReadStream(filePath).pipe(res);
+}
+
+router.get('/media/:kind/:filename', requireAuth, (req, res) => {
+  try {
+    const kind = req.params.kind;
+    const filename = req.params.filename;
+    const filePath = resolveUpload(kind, filename);
+    if (!filePath) return res.status(404).json({ error: 'Arquivo não encontrado.' });
+
+    if (req.user.role === 'admin') {
+      return sendFile(res, filePath);
+    }
+
+    if (kind === 'avatars') {
+      return sendFile(res, filePath);
+    }
+
+    const relative = `${kind}/${filename}`;
+    const message = getDb()
+      .prepare('SELECT * FROM messages WHERE attachment_path = ?')
+      .get(relative);
+    if (!message || !chatService.isMember(message.chat_id, req.user.id)) {
+      return res.status(404).json({ error: 'Arquivo não encontrado.' });
+    }
+    const hidden = getDb()
+      .prepare('SELECT 1 FROM message_hidden WHERE message_id = ? AND user_id = ?')
+      .get(message.id, req.user.id);
+    if (hidden && message.sender_id !== req.user.id) {
+      return res.status(404).json({ error: 'Arquivo não encontrado.' });
+    }
+    if (message.deleted_for_all) {
+      return res.status(404).json({ error: 'Arquivo não encontrado.' });
+    }
+    sendFile(res, filePath);
+  } catch (err) {
+    console.error('[uploads] media', err);
+    res.status(500).json({ error: 'Não foi possível abrir o arquivo.' });
+  }
+});
+
+router.get('/single-view/:messageId', requireUser, (req, res) => {
+  try {
+    const messageId = Number(req.params.messageId);
+    const message = getDb().prepare('SELECT * FROM messages WHERE id = ?').get(messageId);
+    if (!message || message.type !== 'single_view_photo' || message.deleted_for_all) {
+      return res.status(404).json({ error: 'Foto não encontrada.' });
+    }
+    if (!chatService.isMember(message.chat_id, req.user.id)) {
+      return res.status(404).json({ error: 'Foto não encontrada.' });
+    }
+    if (message.sender_id === req.user.id) {
+      return res.status(403).json({ error: 'O remetente não reabre a visualização única.' });
+    }
+    const media = getDb().prepare('SELECT * FROM single_view_media WHERE message_id = ?').get(messageId);
+    if (!media) return res.status(404).json({ error: 'Foto não encontrada.' });
+    const seen = chatService.safeJson(media.seen_by);
+    if (seen.some((entry) => entry.user_id === req.user.id)) {
+      return res.status(410).json({ error: 'Esta foto já foi visualizada.' });
+    }
+    const filePath = resolveSingleView(media.stored_name);
+    if (!filePath) return res.status(404).json({ error: 'Arquivo não encontrado.' });
+
+    chatService.markSingleViewSeen(messageId, req.user.id);
+    const io = req.app.get('io');
+    if (io) {
+      io.to(`chat:${message.chat_id}`).emit('single-view:opened', {
+        chatId: message.chat_id,
+        messageId,
+        userId: req.user.id,
+      });
+    }
+
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Cache-Control', 'no-store');
+    res.setHeader('Content-Type', media.mime_type || 'image/jpeg');
+    res.setHeader('Content-Disposition', 'inline');
+    fs.createReadStream(filePath).pipe(res);
+  } catch (err) {
+    console.error('[uploads] single-view', err);
+    res.status(err.status || 500).json({ error: err.status ? err.message : 'Não foi possível abrir a foto.' });
+  }
+});
+
+module.exports = router;

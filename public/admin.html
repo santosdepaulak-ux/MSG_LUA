@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html lang="pt-BR" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Lua — Painel Administrativo</title>
+  <link rel="icon" href="/assets/logo.svg" />
+  <link rel="stylesheet" href="/css/tema.css" />
+  <link rel="stylesheet" href="/css/admin.css" />
+</head>
+<body>
+  <div class="admin-shell">
+    <header class="admin-top">
+      <div>
+        <h1>Painel Administrativo</h1>
+        <div class="muted">Repositório interno de mídia, mensagens e contas</div>
+      </div>
+      <button class="danger" id="btn-logout" type="button">Sair</button>
+    </header>
+    <nav class="tabs">
+      <button class="active" data-tab="media" type="button">Fotos de visualização única</button>
+      <button data-tab="deleted" type="button">Mensagens apagadas</button>
+      <button data-tab="users" type="button">Usuários cadastrados</button>
+      <button data-tab="backups" type="button">Logs e backups</button>
+    </nav>
+    <main class="admin-body">
+      <section id="tab-media"></section>
+      <section id="tab-deleted" class="hidden"></section>
+      <section id="tab-users" class="hidden"></section>
+      <section id="tab-backups" class="hidden"></section>
+    </main>
+  </div>
+  <div class="toast-stack" id="toasts"></div>
+  <script type="module" src="/js/admin.js"></script>
+</body>
+</html>

@@ -1,0 +1,264 @@
+const fs = require('fs');
+const path = require('path');
+const crypto = require('crypto');
+const bcrypt = require('bcrypt');
+const Database = require('better-sqlite3');
+const {
+  DATA_DIR,
+  DB_PATH,
+  BACKUP_DIR,
+  JWT_SECRET_PATH,
+  UPLOADS_DIR,
+  IMAGES_DIR,
+  AUDIO_DIR,
+  AVATARS_DIR,
+  VIZ_UNIC_DIR,
+} = require('./paths');
+const { nowIso } = require('./time');
+
+let db = null;
+
+function ensureDir(dir) {
+  fs.mkdirSync(dir, { recursive: true });
+}
+
+function ensureFolders() {
+  [
+    DATA_DIR,
+    BACKUP_DIR,
+    UPLOADS_DIR,
+    IMAGES_DIR,
+    AUDIO_DIR,
+    AVATARS_DIR,
+    VIZ_UNIC_DIR,
+  ].forEach(ensureDir);
+}
+
+function getJwtSecret() {
+  ensureFolders();
+  if (process.env.JWT_SECRET && process.env.JWT_SECRET.trim()) {
+    return process.env.JWT_SECRET.trim();
+  }
+  if (fs.existsSync(JWT_SECRET_PATH)) {
+    const existing = fs.readFileSync(JWT_SECRET_PATH, 'utf8').trim();
+    if (existing) return existing;
+  }
+  const secret = crypto.randomBytes(48).toString('hex');
+  fs.writeFileSync(JWT_SECRET_PATH, secret, { mode: 0o600 });
+  return secret;
+}
+
+function applySchema(database) {
+  database.pragma('journal_mode = WAL');
+  database.pragma('foreign_keys = ON');
+  database.pragma('busy_timeout = 5000');
+
+  database.exec(`
+    CREATE TABLE IF NOT EXISTS users (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      username TEXT UNIQUE NOT NULL,
+      password_hash TEXT NOT NULL,
+      display_name TEXT NOT NULL,
+      avatar_path TEXT,
+      role TEXT NOT NULL DEFAULT 'user',
+      online INTEGER NOT NULL DEFAULT 0,
+      last_seen_at TEXT,
+      blocked INTEGER NOT NULL DEFAULT 0,
+      created_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS sessions (
+      token TEXT PRIMARY KEY,
+      user_id INTEGER NOT NULL,
+      created_at TEXT NOT NULL,
+      expires_at TEXT NOT NULL,
+      FOREIGN KEY (user_id) REFERENCES users(id)
+    );
+
+    CREATE TABLE IF NOT EXISTS chats (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      type TEXT NOT NULL,
+      title TEXT,
+      owner_id INTEGER,
+      direct_key TEXT UNIQUE,
+      created_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS chat_members (
+      chat_id INTEGER NOT NULL,
+      user_id INTEGER NOT NULL,
+      muted_until TEXT,
+      last_read_at TEXT,
+      PRIMARY KEY (chat_id, user_id),
+      FOREIGN KEY (chat_id) REFERENCES chats(id),
+      FOREIGN KEY (user_id) REFERENCES users(id)
+    );
+
+    CREATE TABLE IF NOT EXISTS messages (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      chat_id INTEGER NOT NULL,
+      sender_id INTEGER NOT NULL,
+      type TEXT NOT NULL,
+      content TEXT,
+      attachment_path TEXT,
+      duration_ms INTEGER,
+      created_at TEXT NOT NULL,
+      deleted_for_all INTEGER NOT NULL DEFAULT 0,
+      FOREIGN KEY (chat_id) REFERENCES chats(id),
+      FOREIGN KEY (sender_id) REFERENCES users(id)
+    );
+
+    CREATE TABLE IF NOT EXISTS message_receipts (
+      message_id INTEGER NOT NULL,
+      user_id INTEGER NOT NULL,
+      delivered_at TEXT,
+      seen_at TEXT,
+      PRIMARY KEY (message_id, user_id),
+      FOREIGN KEY (message_id) REFERENCES messages(id),
+      FOREIGN KEY (user_id) REFERENCES users(id)
+    );
+
+    CREATE TABLE IF NOT EXISTS message_hidden (
+      message_id INTEGER NOT NULL,
+      user_id INTEGER NOT NULL,
+      hidden_at TEXT NOT NULL,
+      PRIMARY KEY (message_id, user_id),
+      FOREIGN KEY (message_id) REFERENCES messages(id),
+      FOREIGN KEY (user_id) REFERENCES users(id)
+    );
+
+    CREATE TABLE IF NOT EXISTS deleted_messages_log (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      message_id INTEGER,
+      chat_id INTEGER,
+      original_sender_id INTEGER NOT NULL,
+      original_type TEXT NOT NULL,
+      original_content TEXT,
+      attachment_path TEXT,
+      deleted_by INTEGER NOT NULL,
+      deleted_for_all INTEGER NOT NULL DEFAULT 0,
+      deleted_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS single_view_media (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      message_id INTEGER NOT NULL,
+      sender_id INTEGER NOT NULL,
+      recipient_id INTEGER,
+      stored_name TEXT NOT NULL,
+      original_name TEXT,
+      mime_type TEXT,
+      size_bytes INTEGER,
+      seen_by TEXT NOT NULL DEFAULT '[]',
+      created_at TEXT NOT NULL,
+      FOREIGN KEY (message_id) REFERENCES messages(id)
+    );
+
+    CREATE TABLE IF NOT EXISTS user_settings (
+      user_id INTEGER PRIMARY KEY,
+      notify_sound INTEGER NOT NULL DEFAULT 1,
+      desktop_notifications INTEGER NOT NULL DEFAULT 1,
+      theme TEXT NOT NULL DEFAULT 'dark',
+      FOREIGN KEY (user_id) REFERENCES users(id)
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_messages_chat_created ON messages(chat_id, created_at);
+    CREATE INDEX IF NOT EXISTS idx_receipts_message ON message_receipts(message_id);
+    CREATE INDEX IF NOT EXISTS idx_members_user ON chat_members(user_id);
+    CREATE INDEX IF NOT EXISTS idx_sessions_user ON sessions(user_id);
+    CREATE INDEX IF NOT EXISTS idx_deleted_log_time ON deleted_messages_log(deleted_at);
+    CREATE INDEX IF NOT EXISTS idx_single_view_message ON single_view_media(message_id);
+  `);
+
+  const userCols = database.prepare('PRAGMA table_info(users)').all().map((c) => c.name);
+  if (!userCols.includes('blocked')) {
+    database.exec('ALTER TABLE users ADD COLUMN blocked INTEGER NOT NULL DEFAULT 0');
+  }
+  const chatCols = database.prepare('PRAGMA table_info(chats)').all().map((c) => c.name);
+  if (!chatCols.includes('direct_key')) {
+    database.exec('ALTER TABLE chats ADD COLUMN direct_key TEXT');
+    database.exec('CREATE UNIQUE INDEX IF NOT EXISTS idx_chats_direct_key ON chats(direct_key)');
+  }
+  const msgCols = database.prepare('PRAGMA table_info(messages)').all().map((c) => c.name);
+  if (!msgCols.includes('duration_ms')) {
+    database.exec('ALTER TABLE messages ADD COLUMN duration_ms INTEGER');
+  }
+  const settingCols = database.prepare('PRAGMA table_info(user_settings)').all().map((c) => c.name);
+  if (!settingCols.includes('theme')) {
+    database.exec("ALTER TABLE user_settings ADD COLUMN theme TEXT NOT NULL DEFAULT 'dark'");
+  }
+}
+
+function seedAdmin(database) {
+  const existing = database.prepare('SELECT id FROM users WHERE username = ?').get('admin');
+  if (existing) return;
+  const hash = bcrypt.hashSync('admin', 10);
+  const created = nowIso();
+  const insert = database.transaction(() => {
+    const info = database
+      .prepare(
+        `INSERT INTO users (username, password_hash, display_name, role, online, created_at)
+         VALUES (?, ?, ?, 'admin', 0, ?)`
+      )
+      .run('admin', hash, 'Administrador', created);
+    database
+      .prepare(
+        `INSERT INTO user_settings (user_id, notify_sound, desktop_notifications, theme)
+         VALUES (?, 1, 1, 'dark')`
+      )
+      .run(info.lastInsertRowid);
+  });
+  insert();
+}
+
+function openDatabase() {
+  ensureFolders();
+  const fresh = !fs.existsSync(DB_PATH);
+  db = new Database(DB_PATH);
+  applySchema(db);
+  seedAdmin(db);
+  db.prepare('UPDATE users SET online = 0').run();
+  if (fresh) {
+    console.log('[db] Banco criado em', DB_PATH);
+  } else {
+    console.log('[db] Banco aberto em', DB_PATH);
+  }
+  return db;
+}
+
+function getDb() {
+  if (!db) throw new Error('Banco ainda não inicializado');
+  return db;
+}
+
+function closeDatabase() {
+  if (!db) return;
+  try {
+    db.pragma('wal_checkpoint(TRUNCATE)');
+  } catch (err) {
+    console.error('[db] checkpoint', err);
+  }
+  db.close();
+  db = null;
+}
+
+function reopenDatabase() {
+  closeDatabase();
+  return openDatabase();
+}
+
+function withTransaction(fn) {
+  const database = getDb();
+  const wrapped = database.transaction(fn);
+  return wrapped();
+}
+
+module.exports = {
+  ensureFolders,
+  getJwtSecret,
+  openDatabase,
+  getDb,
+  closeDatabase,
+  reopenDatabase,
+  withTransaction,
+};

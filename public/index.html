@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html lang="pt-BR" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Lua — Entrar</title>
+  <link rel="icon" href="/assets/logo.svg" />
+  <link rel="stylesheet" href="/css/tema.css" />
+  <link rel="stylesheet" href="/css/login.css" />
+</head>
+<body>
+  <main class="auth-shell">
+    <section class="auth-card">
+      <div class="brand">
+        <img src="/assets/logo.svg" alt="" />
+        <div>
+          <h1>Lua</h1>
+          <p>Mensagens da sua rede, guardadas com cuidado.</p>
+        </div>
+      </div>
+
+      <form id="login-form">
+        <h2>Entrar</h2>
+        <label for="login-user">Nome de usuário</label>
+        <input id="login-user" name="username" type="text" autocomplete="username" required />
+        <label for="login-pass">Senha</label>
+        <input id="login-pass" name="password" type="password" autocomplete="current-password" required />
+        <button class="primary" type="submit">Entrar</button>
+        <p class="switch">Ainda não tem conta? <a href="/registrar">Criar conta</a></p>
+      </form>
+
+      <form id="register-form" class="hidden">
+        <h2>Criar conta</h2>
+        <label for="reg-user">Nome de usuário</label>
+        <input id="reg-user" name="username" type="text" autocomplete="username" required />
+        <label for="reg-pass">Senha</label>
+        <input id="reg-pass" name="password" type="password" autocomplete="new-password" required />
+        <label for="reg-confirm">Confirmar senha</label>
+        <input id="reg-confirm" name="confirmPassword" type="password" autocomplete="new-password" required />
+        <label for="reg-key">Chave de registro</label>
+        <input id="reg-key" name="registrationKey" type="text" autocomplete="off" required />
+        <button class="primary" type="submit">Criar conta</button>
+        <p class="notice">As mensagens e mídias podem ser acessadas pela administração do sistema.</p>
+        <p class="switch">Já tem conta? <a href="/">Entrar</a></p>
+      </form>
+    </section>
+  </main>
+  <div class="toast-stack" id="toasts"></div>
+  <script type="module" src="/js/login.js"></script>
+</body>
+</html>

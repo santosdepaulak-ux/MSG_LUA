@@ -1,0 +1,264 @@
+const fs = require('fs');
+const path = require('path');
+const express = require('express');
+const { requireAdmin } = require('../auth');
+const { getDb, closeDatabase, openDatabase } = require('../db');
+const { publicUser } = require('../auth');
+const chatService = require('../chat-service');
+const { resolveUpload, resolveSingleView, contentTypeFor } = require('../media');
+const { listBackupFiles, resolveBackupFile } = require('../backup');
+const { DB_PATH } = require('../paths');
+
+const router = express.Router();
+router.use(requireAdmin);
+
+function sendStream(res, filePath, mime, downloadName) {
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('Cache-Control', 'private, no-store');
+  res.setHeader('Content-Type', mime || contentTypeFor(filePath));
+  if (downloadName) {
+    const safe = String(downloadName).replace(/[^\w.\-]+/g, '_');
+    res.setHeader('Content-Disposition', `attachment; filename="${safe}"`);
+  } else {
+    res.setHeader('Content-Disposition', 'inline');
+  }
+  fs.createReadStream(filePath).pipe(res);
+}
+
+router.get('/single-view', (req, res) => {
+  try {
+    const rows = getDb()
+      .prepare(
+        `SELECT s.*, u.username, u.display_name, u.avatar_path, m.chat_id, m.deleted_for_all, c.type AS chat_type, c.title AS chat_title
+         FROM single_view_media s
+         JOIN users u ON u.id = s.sender_id
+         JOIN messages m ON m.id = s.message_id
+         JOIN chats c ON c.id = m.chat_id
+         ORDER BY s.id DESC`
+      )
+      .all();
+
+    const items = rows.map((row) => {
+      const members = chatService.chatMembersPublic(row.chat_id);
+      const seen = chatService.safeJson(row.seen_by).map((entry) => {
+        const person = members.find((member) => member.id === entry.user_id) || chatService.getUserById(entry.user_id);
+        return {
+          userId: entry.user_id,
+          seenAt: entry.seen_at,
+          displayName: person ? person.display_name || person.displayName : `Usuário ${entry.user_id}`,
+          username: person ? person.username : '',
+        };
+      });
+      return {
+        id: row.id,
+        messageId: row.message_id,
+        chatId: row.chat_id,
+        chatType: row.chat_type,
+        chatTitle: row.chat_title,
+        recipients: members.filter((member) => member.id !== row.sender_id),
+        sender: {
+          id: row.sender_id,
+          username: row.username,
+          displayName: row.display_name,
+          avatarPath: row.avatar_path,
+        },
+        originalName: row.original_name,
+        mimeType: row.mime_type,
+        sizeBytes: row.size_bytes,
+        seenBy: seen,
+        createdAt: row.created_at,
+        deletedForAll: Boolean(row.deleted_for_all),
+      };
+    });
+    res.json({ items });
+  } catch (err) {
+    console.error('[admin] single-view list', err);
+    res.status(500).json({ error: 'Não foi possível carregar o repositório.' });
+  }
+});
+
+router.get('/single-view/:id', (req, res) => {
+  try {
+    const media = getDb().prepare('SELECT * FROM single_view_media WHERE id = ?').get(Number(req.params.id));
+    if (!media) return res.status(404).json({ error: 'Foto não encontrada.' });
+    const filePath = resolveSingleView(media.stored_name);
+    if (!filePath) return res.status(404).json({ error: 'Arquivo não encontrado.' });
+    const download = req.query.download === '1';
+    const ext = media.mime_type === 'image/png' ? 'png' : media.mime_type === 'image/webp' ? 'webp' : media.mime_type === 'image/gif' ? 'gif' : 'jpg';
+    sendStream(res, filePath, media.mime_type, download ? `visualizacao-unica-${media.id}.${ext}` : null);
+  } catch (err) {
+    console.error('[admin] single-view file', err);
+    res.status(500).json({ error: 'Não foi possível abrir a foto.' });
+  }
+});
+
+router.get('/deleted', (req, res) => {
+  try {
+    const sender = String(req.query.sender || '').trim();
+    const q = String(req.query.q || '').trim();
+    const from = String(req.query.from || '').trim();
+    const to = String(req.query.to || '').trim();
+    const clauses = [];
+    const params = [];
+    if (sender) {
+      clauses.push('(su.username LIKE ? OR su.display_name LIKE ?)');
+      params.push(`%${sender}%`, `%${sender}%`);
+    }
+    if (q) {
+      clauses.push('(l.original_content LIKE ? OR l.original_type LIKE ?)');
+      params.push(`%${q}%`, `%${q}%`);
+    }
+    if (from) {
+      clauses.push('l.deleted_at >= ?');
+      params.push(from);
+    }
+    if (to) {
+      clauses.push('l.deleted_at <= ?');
+      params.push(`${to}T23:59:59.999Z`);
+    }
+    const where = clauses.length ? `WHERE ${clauses.join(' AND ')}` : '';
+    const rows = getDb()
+      .prepare(
+        `SELECT l.*,
+                su.username AS sender_username, su.display_name AS sender_name, su.avatar_path AS sender_avatar,
+                du.username AS deleter_username, du.display_name AS deleter_name,
+                c.type AS chat_type, c.title AS chat_title
+         FROM deleted_messages_log l
+         JOIN users su ON su.id = l.original_sender_id
+         JOIN users du ON du.id = l.deleted_by
+         LEFT JOIN chats c ON c.id = l.chat_id
+         ${where}
+         ORDER BY l.id DESC
+         LIMIT 400`
+      )
+      .all(...params);
+
+    res.json({
+      items: rows.map((row) => ({
+        id: row.id,
+        messageId: row.message_id,
+        chatId: row.chat_id,
+        chatType: row.chat_type,
+        chatTitle: row.chat_title,
+        originalType: row.original_type,
+        originalContent: row.original_content,
+        attachmentPath: row.attachment_path,
+        deletedForAll: Boolean(row.deleted_for_all),
+        deletedAt: row.deleted_at,
+        sender: {
+          id: row.original_sender_id,
+          username: row.sender_username,
+          displayName: row.sender_name,
+          avatarPath: row.sender_avatar,
+        },
+        deletedBy: {
+          id: row.deleted_by,
+          username: row.deleter_username,
+          displayName: row.deleter_name,
+        },
+      })),
+    });
+  } catch (err) {
+    console.error('[admin] deleted', err);
+    res.status(500).json({ error: 'Não foi possível carregar as mensagens apagadas.' });
+  }
+});
+
+router.get('/attachment/:messageId', (req, res) => {
+  try {
+    const message = getDb().prepare('SELECT * FROM messages WHERE id = ?').get(Number(req.params.messageId));
+    if (!message) return res.status(404).json({ error: 'Mensagem não encontrada.' });
+    if (message.type === 'single_view_photo') {
+      const media = getDb().prepare('SELECT * FROM single_view_media WHERE message_id = ?').get(message.id);
+      if (!media) return res.status(404).json({ error: 'Arquivo não encontrado.' });
+      const filePath = resolveSingleView(media.stored_name);
+      if (!filePath) return res.status(404).json({ error: 'Arquivo não encontrado.' });
+      return sendStream(res, filePath, media.mime_type, req.query.download === '1' ? `mensagem-${message.id}` : null);
+    }
+    if (!message.attachment_path) return res.status(404).json({ error: 'Esta mensagem não tem mídia.' });
+    const [kind, filename] = message.attachment_path.split('/');
+    const filePath = resolveUpload(kind, filename);
+    if (!filePath) return res.status(404).json({ error: 'Arquivo não encontrado.' });
+    sendStream(res, filePath, null, req.query.download === '1' ? filename : null);
+  } catch (err) {
+    console.error('[admin] attachment', err);
+    res.status(500).json({ error: 'Não foi possível abrir a mídia.' });
+  }
+});
+
+router.get('/users', (req, res) => {
+  try {
+    const rows = getDb()
+      .prepare(
+        `SELECT u.*,
+                (SELECT COUNT(*) FROM messages m WHERE m.sender_id = u.id) AS message_count
+         FROM users u
+         WHERE u.role = 'user'
+         ORDER BY u.created_at DESC`
+      )
+      .all();
+    res.json({
+      users: rows.map((row) => ({
+        ...publicUser(row),
+        messageCount: row.message_count,
+      })),
+    });
+  } catch (err) {
+    console.error('[admin] users', err);
+    res.status(500).json({ error: 'Não foi possível carregar os usuários.' });
+  }
+});
+
+router.post('/users/:id/block', (req, res) => {
+  try {
+    const id = Number(req.params.id);
+    const user = getDb().prepare('SELECT * FROM users WHERE id = ?').get(id);
+    if (!user || user.role !== 'user') {
+      return res.status(404).json({ error: 'Usuário não encontrado.' });
+    }
+    const blocked = req.body.blocked ? 1 : 0;
+    getDb().prepare('UPDATE users SET blocked = ?, online = 0 WHERE id = ?').run(blocked, id);
+    if (blocked) {
+      getDb().prepare('DELETE FROM sessions WHERE user_id = ?').run(id);
+    }
+    const updated = getDb().prepare('SELECT * FROM users WHERE id = ?').get(id);
+    res.json({ user: publicUser(updated) });
+  } catch (err) {
+    console.error('[admin] block', err);
+    res.status(500).json({ error: 'Não foi possível atualizar o usuário.' });
+  }
+});
+
+router.get('/backups', (req, res) => {
+  try {
+    res.json({ backups: listBackupFiles().slice().reverse() });
+  } catch (err) {
+    console.error('[admin] backups', err);
+    res.status(500).json({ error: 'Não foi possível listar os backups.' });
+  }
+});
+
+router.post('/backups/:name/restore', (req, res) => {
+  try {
+    const file = resolveBackupFile(req.params.name);
+    if (!file) return res.status(404).json({ error: 'Backup não encontrado.' });
+    closeDatabase();
+    fs.copyFileSync(file, DB_PATH);
+    const wal = `${DB_PATH}-wal`;
+    const shm = `${DB_PATH}-shm`;
+    if (fs.existsSync(wal)) fs.unlinkSync(wal);
+    if (fs.existsSync(shm)) fs.unlinkSync(shm);
+    openDatabase();
+    res.json({ ok: true });
+  } catch (err) {
+    console.error('[admin] restore', err);
+    try {
+      openDatabase();
+    } catch (reopenErr) {
+      console.error('[admin] reopen after restore', reopenErr);
+    }
+    res.status(500).json({ error: 'Não foi possível restaurar o backup.' });
+  }
+});
+
+module.exports = router;

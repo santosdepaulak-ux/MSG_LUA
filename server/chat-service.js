@@ -1,0 +1,573 @@
+const { getDb, withTransaction } = require('./db');
+const { nowIso } = require('./time');
+const { publicUser } = require('./auth');
+
+function getUserById(id) {
+  return getDb().prepare('SELECT * FROM users WHERE id = ?').get(id);
+}
+
+function listDirectoryUsers() {
+  return getDb()
+    .prepare(
+      `SELECT id, username, display_name, avatar_path, role, online, last_seen_at, created_at
+       FROM users
+       WHERE role = 'user' AND blocked = 0
+       ORDER BY display_name COLLATE NOCASE, username COLLATE NOCASE`
+    )
+    .all()
+    .map((row) => publicUser(row));
+}
+
+function isMember(chatId, userId) {
+  return Boolean(
+    getDb()
+      .prepare('SELECT 1 FROM chat_members WHERE chat_id = ? AND user_id = ?')
+      .get(chatId, userId)
+  );
+}
+
+function getChat(chatId) {
+  return getDb().prepare('SELECT * FROM chats WHERE id = ?').get(chatId);
+}
+
+function memberIds(chatId) {
+  return getDb()
+    .prepare('SELECT user_id FROM chat_members WHERE chat_id = ?')
+    .all(chatId)
+    .map((row) => row.user_id);
+}
+
+function chatMembersPublic(chatId) {
+  return getDb()
+    .prepare(
+      `SELECT u.id, u.username, u.display_name, u.avatar_path, u.role, u.online, u.last_seen_at, u.created_at
+       FROM chat_members m
+       JOIN users u ON u.id = m.user_id
+       WHERE m.chat_id = ? AND u.role = 'user'
+       ORDER BY u.display_name COLLATE NOCASE`
+    )
+    .all(chatId)
+    .map((row) => publicUser(row));
+}
+
+function directKey(a, b) {
+  return a < b ? `${a}:${b}` : `${b}:${a}`;
+}
+
+function ensureDirectChat(userId, otherId) {
+  const db = getDb();
+  const other = getUserById(otherId);
+  if (!other || other.role !== 'user' || other.blocked) {
+    const err = new Error('Usuário não encontrado.');
+    err.status = 404;
+    throw err;
+  }
+  if (userId === otherId) {
+    const err = new Error('Não é possível conversar consigo mesmo.');
+    err.status = 400;
+    throw err;
+  }
+  const key = directKey(userId, otherId);
+  const existing = db.prepare('SELECT * FROM chats WHERE direct_key = ?').get(key);
+  if (existing) {
+    const membership = db
+      .prepare('SELECT 1 FROM chat_members WHERE chat_id = ? AND user_id = ?')
+      .get(existing.id, userId);
+    if (!membership) {
+      withTransaction(() => {
+        db.prepare(
+          'INSERT OR IGNORE INTO chat_members (chat_id, user_id, muted_until, last_read_at) VALUES (?, ?, NULL, NULL)'
+        ).run(existing.id, userId);
+      });
+    }
+    return existing;
+  }
+  return withTransaction(() => {
+    const created = nowIso();
+    const info = db
+      .prepare(
+        `INSERT INTO chats (type, title, owner_id, direct_key, created_at)
+         VALUES ('direct', NULL, NULL, ?, ?)`
+      )
+      .run(key, created);
+    const chatId = info.lastInsertRowid;
+    const insertMember = db.prepare(
+      'INSERT INTO chat_members (chat_id, user_id, muted_until, last_read_at) VALUES (?, ?, NULL, NULL)'
+    );
+    insertMember.run(chatId, userId);
+    insertMember.run(chatId, otherId);
+    return db.prepare('SELECT * FROM chats WHERE id = ?').get(chatId);
+  });
+}
+
+function createGroup(ownerId, title, memberIdsInput) {
+  const name = String(title || '').trim();
+  if (name.length < 1 || name.length > 80) {
+    const err = new Error('Informe um nome de grupo com até 80 caracteres.');
+    err.status = 400;
+    throw err;
+  }
+  const unique = [...new Set((memberIdsInput || []).map(Number).filter((id) => Number.isInteger(id) && id !== ownerId))];
+  const db = getDb();
+  const valid = unique.filter((id) => {
+    const user = getUserById(id);
+    return user && user.role === 'user' && !user.blocked;
+  });
+  if (valid.length < 1) {
+    const err = new Error('Escolha pelo menos uma pessoa para o grupo.');
+    err.status = 400;
+    throw err;
+  }
+  return withTransaction(() => {
+    const created = nowIso();
+    const info = db
+      .prepare(
+        `INSERT INTO chats (type, title, owner_id, direct_key, created_at)
+         VALUES ('group', ?, ?, NULL, ?)`
+      )
+      .run(name, ownerId, created);
+    const chatId = info.lastInsertRowid;
+    const insertMember = db.prepare(
+      'INSERT INTO chat_members (chat_id, user_id, muted_until, last_read_at) VALUES (?, ?, NULL, ?)'
+    );
+    insertMember.run(chatId, ownerId, created);
+    valid.forEach((id) => insertMember.run(chatId, id, null));
+    return db.prepare('SELECT * FROM chats WHERE id = ?').get(chatId);
+  });
+}
+
+function previewFor(message, viewerId) {
+  if (!message) return '';
+  if (message.deleted_for_all) return 'Mensagem apagada';
+  if (message.type === 'image') return 'Foto';
+  if (message.type === 'audio') return 'Áudio';
+  if (message.type === 'single_view_photo') return 'Foto de visualização única';
+  return message.content || '';
+}
+
+function unreadCount(chatId, userId, lastReadAt) {
+  const db = getDb();
+  if (!lastReadAt) {
+    return db
+      .prepare(
+        `SELECT COUNT(*) AS n FROM messages m
+         WHERE m.chat_id = ? AND m.sender_id != ?
+           AND NOT EXISTS (
+             SELECT 1 FROM message_hidden h WHERE h.message_id = m.id AND h.user_id = ?
+           )`
+      )
+      .get(chatId, userId, userId).n;
+  }
+  return db
+    .prepare(
+      `SELECT COUNT(*) AS n FROM messages m
+       WHERE m.chat_id = ? AND m.sender_id != ? AND m.created_at > ?
+         AND NOT EXISTS (
+           SELECT 1 FROM message_hidden h WHERE h.message_id = m.id AND h.user_id = ?
+         )`
+    )
+    .get(chatId, userId, lastReadAt, userId).n;
+}
+
+function listChatsForUser(userId) {
+  const db = getDb();
+  const rows = db
+    .prepare(
+      `SELECT c.*, m.muted_until, m.last_read_at
+       FROM chat_members m
+       JOIN chats c ON c.id = m.chat_id
+       WHERE m.user_id = ?
+       ORDER BY c.id DESC`
+    )
+    .all(userId);
+
+  const chats = rows.map((chat) => {
+    const last = db
+      .prepare(
+        `SELECT * FROM messages
+         WHERE chat_id = ?
+           AND NOT EXISTS (
+             SELECT 1 FROM message_hidden h WHERE h.message_id = messages.id AND h.user_id = ?
+           )
+         ORDER BY id DESC LIMIT 1`
+      )
+      .get(chat.id, userId);
+
+    let title = chat.title;
+    let avatarPath = null;
+    let peer = null;
+    let onlineCount = 0;
+    const members = chatMembersPublic(chat.id);
+    onlineCount = members.filter((member) => member.online).length;
+
+    if (chat.type === 'direct') {
+      peer = members.find((member) => member.id !== userId) || null;
+      title = peer ? peer.displayName : 'Conversa';
+      avatarPath = peer ? peer.avatarPath : null;
+    }
+
+    const muted = Boolean(chat.muted_until && chat.muted_until > nowIso());
+    return {
+      id: chat.id,
+      type: chat.type,
+      title,
+      ownerId: chat.owner_id,
+      avatarPath,
+      peer,
+      members,
+      memberCount: members.length,
+      onlineCount,
+      muted,
+      mutedUntil: chat.muted_until,
+      unread: unreadCount(chat.id, userId, chat.last_read_at),
+      lastMessage: last
+        ? {
+            id: last.id,
+            type: last.type,
+            preview: previewFor(last, userId),
+            senderId: last.sender_id,
+            createdAt: last.created_at,
+            deletedForAll: Boolean(last.deleted_for_all),
+          }
+        : null,
+      updatedAt: last ? last.created_at : chat.created_at,
+    };
+  });
+
+  chats.sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt)));
+  return chats;
+}
+
+function serializeMessage(message, viewerId) {
+  const db = getDb();
+  const sender = getUserById(message.sender_id);
+  const hidden = db
+    .prepare('SELECT 1 FROM message_hidden WHERE message_id = ? AND user_id = ?')
+    .get(message.id, viewerId);
+  const receipts = db
+    .prepare(
+      `SELECT r.user_id, r.delivered_at, r.seen_at, u.display_name, u.username
+       FROM message_receipts r
+       JOIN users u ON u.id = r.user_id
+       WHERE r.message_id = ?`
+    )
+    .all(message.id);
+
+  const others = receipts.filter((r) => r.user_id !== message.sender_id);
+  let status = 'sent';
+  if (others.length && others.every((r) => r.seen_at)) status = 'seen';
+  else if (others.length && others.every((r) => r.delivered_at)) status = 'delivered';
+  else if (others.some((r) => r.delivered_at)) status = 'delivered';
+
+  let singleView = null;
+  if (message.type === 'single_view_photo') {
+    const media = db.prepare('SELECT * FROM single_view_media WHERE message_id = ?').get(message.id);
+    const seenBy = media ? safeJson(media.seen_by) : [];
+    const mine = seenBy.find((entry) => entry.user_id === viewerId);
+    singleView = {
+      id: media ? media.id : null,
+      openedByMe: Boolean(mine),
+      seenBy,
+      available: Boolean(media) && message.sender_id !== viewerId && !mine && !message.deleted_for_all,
+    };
+  }
+
+  const deletedForAll = Boolean(message.deleted_for_all);
+  return {
+    id: message.id,
+    chatId: message.chat_id,
+    senderId: message.sender_id,
+    sender: sender
+      ? { id: sender.id, username: sender.username, displayName: sender.display_name, avatarPath: sender.avatar_path }
+      : null,
+    type: message.type,
+    content: deletedForAll ? null : message.content,
+    attachmentPath: deletedForAll ? null : message.attachment_path,
+    durationMs: message.duration_ms,
+    createdAt: message.created_at,
+    deletedForAll,
+    hiddenForMe: Boolean(hidden),
+    status: message.sender_id === viewerId ? status : undefined,
+    receipts: receipts.map((r) => ({
+      userId: r.user_id,
+      displayName: r.display_name,
+      username: r.username,
+      deliveredAt: r.delivered_at,
+      seenAt: r.seen_at,
+    })),
+    singleView,
+  };
+}
+
+function safeJson(value) {
+  try {
+    const parsed = JSON.parse(value || '[]');
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+function listMessages(chatId, viewerId, beforeId, limit = 80) {
+  const db = getDb();
+  const take = Math.min(Math.max(Number(limit) || 80, 1), 150);
+  let rows;
+  if (beforeId) {
+    rows = db
+      .prepare(
+        `SELECT * FROM messages
+         WHERE chat_id = ? AND id < ?
+           AND NOT EXISTS (
+             SELECT 1 FROM message_hidden h WHERE h.message_id = messages.id AND h.user_id = ?
+           )
+         ORDER BY id DESC LIMIT ?`
+      )
+      .all(chatId, beforeId, viewerId, take);
+  } else {
+    rows = db
+      .prepare(
+        `SELECT * FROM messages
+         WHERE chat_id = ?
+           AND NOT EXISTS (
+             SELECT 1 FROM message_hidden h WHERE h.message_id = messages.id AND h.user_id = ?
+           )
+         ORDER BY id DESC LIMIT ?`
+      )
+      .all(chatId, viewerId, take);
+  }
+  return rows.reverse().map((row) => serializeMessage(row, viewerId));
+}
+
+function insertMessage({ chatId, senderId, type, content, attachmentPath, durationMs, singleView }) {
+  const db = getDb();
+  const created = nowIso();
+  const members = memberIds(chatId);
+  const messageId = withTransaction(() => {
+    const info = db
+      .prepare(
+        `INSERT INTO messages (chat_id, sender_id, type, content, attachment_path, duration_ms, created_at, deleted_for_all)
+         VALUES (?, ?, ?, ?, ?, ?, ?, 0)`
+      )
+      .run(chatId, senderId, type, content || null, attachmentPath || null, durationMs || null, created);
+    const id = info.lastInsertRowid;
+    const receipt = db.prepare(
+      'INSERT INTO message_receipts (message_id, user_id, delivered_at, seen_at) VALUES (?, ?, ?, ?)'
+    );
+    members.forEach((memberId) => {
+      if (memberId === senderId) receipt.run(id, memberId, created, created);
+      else receipt.run(id, memberId, null, null);
+    });
+    if (singleView) {
+      db.prepare(
+        `INSERT INTO single_view_media
+          (message_id, sender_id, recipient_id, stored_name, original_name, mime_type, size_bytes, seen_by, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, '[]', ?)`
+      ).run(
+        id,
+        senderId,
+        singleView.recipientId || null,
+        singleView.storedName,
+        singleView.originalName,
+        singleView.mime,
+        singleView.size,
+        created
+      );
+    }
+    return id;
+  });
+  return db.prepare('SELECT * FROM messages WHERE id = ?').get(messageId);
+}
+
+function markDelivered(messageId, userId) {
+  const db = getDb();
+  const row = db
+    .prepare('SELECT * FROM message_receipts WHERE message_id = ? AND user_id = ?')
+    .get(messageId, userId);
+  if (!row || row.delivered_at) return row;
+  const stamp = nowIso();
+  db.prepare(
+    'UPDATE message_receipts SET delivered_at = ? WHERE message_id = ? AND user_id = ? AND delivered_at IS NULL'
+  ).run(stamp, messageId, userId);
+  return db.prepare('SELECT * FROM message_receipts WHERE message_id = ? AND user_id = ?').get(messageId, userId);
+}
+
+function markChatRead(chatId, userId) {
+  const db = getDb();
+  const stamp = nowIso();
+  const changed = [];
+  withTransaction(() => {
+    db.prepare('UPDATE chat_members SET last_read_at = ? WHERE chat_id = ? AND user_id = ?').run(
+      stamp,
+      chatId,
+      userId
+    );
+    const pending = db
+      .prepare(
+        `SELECT m.id FROM messages m
+         JOIN message_receipts r ON r.message_id = m.id AND r.user_id = ?
+         WHERE m.chat_id = ? AND m.sender_id != ? AND r.seen_at IS NULL`
+      )
+      .all(userId, chatId, userId);
+    const update = db.prepare(
+      `UPDATE message_receipts
+       SET delivered_at = COALESCE(delivered_at, ?), seen_at = ?
+       WHERE message_id = ? AND user_id = ?`
+    );
+    pending.forEach((row) => {
+      update.run(stamp, stamp, row.id, userId);
+      changed.push(row.id);
+    });
+  });
+  return { stamp, messageIds: changed };
+}
+
+function deleteForAll(message, actorId) {
+  const db = getDb();
+  withTransaction(() => {
+    db.prepare('UPDATE messages SET deleted_for_all = 1 WHERE id = ?').run(message.id);
+    db.prepare(
+      `INSERT INTO deleted_messages_log
+        (message_id, chat_id, original_sender_id, original_type, original_content, attachment_path, deleted_by, deleted_for_all, deleted_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?)`
+    ).run(
+      message.id,
+      message.chat_id,
+      message.sender_id,
+      message.type,
+      message.content,
+      message.attachment_path,
+      actorId,
+      nowIso()
+    );
+  });
+}
+
+function deleteForMe(message, actorId) {
+  const db = getDb();
+  withTransaction(() => {
+    db.prepare(
+      'INSERT OR IGNORE INTO message_hidden (message_id, user_id, hidden_at) VALUES (?, ?, ?)'
+    ).run(message.id, actorId, nowIso());
+    db.prepare(
+      `INSERT INTO deleted_messages_log
+        (message_id, chat_id, original_sender_id, original_type, original_content, attachment_path, deleted_by, deleted_for_all, deleted_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?)`
+    ).run(
+      message.id,
+      message.chat_id,
+      message.sender_id,
+      message.type,
+      message.content,
+      message.attachment_path,
+      actorId,
+      nowIso()
+    );
+  });
+}
+
+function setMuted(chatId, userId, muted) {
+  const until = muted ? '9999-12-31T23:59:59.000Z' : null;
+  getDb()
+    .prepare('UPDATE chat_members SET muted_until = ? WHERE chat_id = ? AND user_id = ?')
+    .run(until, chatId, userId);
+  return Boolean(muted);
+}
+
+function isMuted(chatId, userId) {
+  const row = getDb()
+    .prepare('SELECT muted_until FROM chat_members WHERE chat_id = ? AND user_id = ?')
+    .get(chatId, userId);
+  return Boolean(row && row.muted_until && row.muted_until > nowIso());
+}
+
+function addGroupMembers(chat, actorId, ids) {
+  if (chat.type !== 'group') {
+    const err = new Error('Só grupos aceitam novos membros.');
+    err.status = 400;
+    throw err;
+  }
+  if (chat.owner_id !== actorId) {
+    const err = new Error('Somente o dono pode adicionar membros.');
+    err.status = 403;
+    throw err;
+  }
+  const db = getDb();
+  const added = [];
+  withTransaction(() => {
+    const insert = db.prepare(
+      'INSERT OR IGNORE INTO chat_members (chat_id, user_id, muted_until, last_read_at) VALUES (?, ?, NULL, NULL)'
+    );
+    (ids || []).forEach((raw) => {
+      const id = Number(raw);
+      const user = getUserById(id);
+      if (!user || user.role !== 'user' || user.blocked) return;
+      const result = insert.run(chat.id, id);
+      if (result.changes) added.push(id);
+    });
+  });
+  return added;
+}
+
+function removeGroupMember(chat, actorId, targetId) {
+  if (chat.type !== 'group') {
+    const err = new Error('Esta conversa não é um grupo.');
+    err.status = 400;
+    throw err;
+  }
+  const leaving = actorId === targetId;
+  if (!leaving && chat.owner_id !== actorId) {
+    const err = new Error('Somente o dono pode remover membros.');
+    err.status = 403;
+    throw err;
+  }
+  if (!leaving && targetId === chat.owner_id) {
+    const err = new Error('O dono não pode ser removido.');
+    err.status = 400;
+    throw err;
+  }
+  getDb().prepare('DELETE FROM chat_members WHERE chat_id = ? AND user_id = ?').run(chat.id, targetId);
+}
+
+function markSingleViewSeen(messageId, userId) {
+  const db = getDb();
+  const media = db.prepare('SELECT * FROM single_view_media WHERE message_id = ?').get(messageId);
+  if (!media) {
+    const err = new Error('Foto não encontrada.');
+    err.status = 404;
+    throw err;
+  }
+  const seen = safeJson(media.seen_by);
+  if (seen.some((entry) => entry.user_id === userId)) {
+    const err = new Error('Esta foto já foi visualizada.');
+    err.status = 410;
+    throw err;
+  }
+  seen.push({ user_id: userId, seen_at: nowIso() });
+  db.prepare('UPDATE single_view_media SET seen_by = ? WHERE id = ?').run(JSON.stringify(seen), media.id);
+  return { media, seen };
+}
+
+module.exports = {
+  getUserById,
+  listDirectoryUsers,
+  isMember,
+  getChat,
+  memberIds,
+  chatMembersPublic,
+  ensureDirectChat,
+  createGroup,
+  listChatsForUser,
+  listMessages,
+  serializeMessage,
+  insertMessage,
+  markDelivered,
+  markChatRead,
+  deleteForAll,
+  deleteForMe,
+  setMuted,
+  isMuted,
+  addGroupMembers,
+  removeGroupMember,
+  markSingleViewSeen,
+  safeJson,
+};

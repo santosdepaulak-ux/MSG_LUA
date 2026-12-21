@@ -1,0 +1,22 @@
+{
+  "name": "lua-mensagens",
+  "version": "1.0.0",
+  "description": "Aplicativo de mensagens estilo WhatsApp Web, local e persistente",
+  "main": "server/index.js",
+  "type": "commonjs",
+  "scripts": {
+    "start": "node server/index.js",
+    "dev": "node server/index.js"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "dependencies": {
+    "bcrypt": "^5.1.1",
+    "better-sqlite3": "^11.8.1",
+    "express": "^4.21.2",
+    "jsonwebtoken": "^9.0.2",
+    "multer": "^2.5.0",
+    "socket.io": "^4.8.1"
+  }
+}

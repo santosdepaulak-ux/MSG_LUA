@@ -1,0 +1,166 @@
+const express = require('express');
+const multer = require('multer');
+const { requireUser } = require('../auth');
+const chatService = require('../chat-service');
+const { saveImage, saveAudio, saveSingleView } = require('../media');
+const { scheduleBackup } = require('../backup');
+
+const router = express.Router();
+router.use(requireUser);
+
+const upload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 15 * 1024 * 1024, files: 1 },
+});
+
+function assertMember(req, res) {
+  const chatId = Number(req.params.chatId || req.params.id);
+  if (!chatService.isMember(chatId, req.user.id)) {
+    res.status(404).json({ error: 'Conversa não encontrada.' });
+    return null;
+  }
+  return chatId;
+}
+
+router.get('/chat/:chatId', (req, res) => {
+  try {
+    const chatId = assertMember(req, res);
+    if (!chatId) return;
+    const beforeId = req.query.before ? Number(req.query.before) : null;
+    const messages = chatService.listMessages(chatId, req.user.id, beforeId, req.query.limit);
+    res.json({ messages });
+  } catch (err) {
+    console.error('[messages] list', err);
+    res.status(500).json({ error: 'Não foi possível carregar as mensagens.' });
+  }
+});
+
+router.post('/chat/:chatId/read', (req, res) => {
+  try {
+    const chatId = assertMember(req, res);
+    if (!chatId) return;
+    const result = chatService.markChatRead(chatId, req.user.id);
+    const io = req.app.get('io');
+    if (io) {
+      io.to(`chat:${chatId}`).emit('receipt:read', {
+        chatId,
+        readerId: req.user.id,
+        messageIds: result.messageIds,
+        seenAt: result.stamp,
+      });
+    }
+    res.json({ ok: true, ...result });
+  } catch (err) {
+    console.error('[messages] read', err);
+    res.status(500).json({ error: 'Não foi possível marcar como lida.' });
+  }
+});
+
+router.post('/chat/:chatId/media', upload.single('file'), (req, res) => {
+  try {
+    const chatId = assertMember(req, res);
+    if (!chatId) return;
+    const kind = String(req.body.kind || '');
+    const singleView = String(req.body.singleView || '') === '1' || req.body.singleView === true;
+    const chat = chatService.getChat(chatId);
+    let message;
+
+    if (kind === 'image' && singleView) {
+      const saved = saveSingleView(req.file);
+      const members = chatService.memberIds(chatId).filter((id) => id !== req.user.id);
+      message = chatService.insertMessage({
+        chatId,
+        senderId: req.user.id,
+        type: 'single_view_photo',
+        content: null,
+        attachmentPath: null,
+        singleView: {
+          recipientId: chat.type === 'direct' ? members[0] || null : null,
+          storedName: saved.storedName,
+          originalName: saved.originalName,
+          mime: saved.mime,
+          size: saved.size,
+        },
+      });
+      scheduleBackup('foto de visualização única');
+    } else if (kind === 'image') {
+      const saved = saveImage(req.file);
+      message = chatService.insertMessage({
+        chatId,
+        senderId: req.user.id,
+        type: 'image',
+        content: null,
+        attachmentPath: saved.relative,
+      });
+      scheduleBackup('imagem');
+    } else if (kind === 'audio') {
+      const saved = saveAudio(req.file);
+      const durationMs = Number(req.body.durationMs) || null;
+      message = chatService.insertMessage({
+        chatId,
+        senderId: req.user.id,
+        type: 'audio',
+        content: null,
+        attachmentPath: saved.relative,
+        durationMs,
+      });
+      scheduleBackup('áudio');
+    } else {
+      return res.status(400).json({ error: 'Tipo de mídia inválido.' });
+    }
+
+    const payload = chatService.serializeMessage(message, req.user.id);
+    const io = req.app.get('io');
+    if (io && typeof req.app.get('broadcastMessage') === 'function') {
+      req.app.get('broadcastMessage')(message);
+    }
+    res.status(201).json({ message: payload });
+  } catch (err) {
+    console.error('[messages] media', err);
+    res.status(err.status || 500).json({ error: err.status ? err.message : 'Não foi possível enviar a mídia.' });
+  }
+});
+
+router.post('/:id/delete', (req, res) => {
+  try {
+    const messageId = Number(req.params.id);
+    const scope = String(req.body.scope || '');
+    const dbMessage = require('../db').getDb().prepare('SELECT * FROM messages WHERE id = ?').get(messageId);
+    if (!dbMessage || !chatService.isMember(dbMessage.chat_id, req.user.id)) {
+      return res.status(404).json({ error: 'Mensagem não encontrada.' });
+    }
+    if (scope === 'all') {
+      if (dbMessage.sender_id !== req.user.id) {
+        return res.status(403).json({ error: 'Só o autor pode apagar para todos.' });
+      }
+      if (!dbMessage.deleted_for_all) chatService.deleteForAll(dbMessage, req.user.id);
+      const io = req.app.get('io');
+      if (io) {
+        io.to(`chat:${dbMessage.chat_id}`).emit('message:deleted', {
+          chatId: dbMessage.chat_id,
+          messageId: dbMessage.id,
+          scope: 'all',
+        });
+      }
+      return res.json({ ok: true });
+    }
+    if (scope === 'me') {
+      chatService.deleteForMe(dbMessage, req.user.id);
+      return res.json({ ok: true });
+    }
+    res.status(400).json({ error: 'Escolha apagar para todos ou só para você.' });
+  } catch (err) {
+    console.error('[messages] delete', err);
+    res.status(500).json({ error: 'Não foi possível apagar a mensagem.' });
+  }
+});
+
+router.use((err, _req, res, _next) => {
+  if (err instanceof multer.MulterError) {
+    return res.status(400).json({ error: 'Arquivo inválido ou grande demais.' });
+  }
+  console.error('[messages] upload', err);
+  res.status(500).json({ error: 'Falha no envio do arquivo.' });
+});
+
+module.exports = router;

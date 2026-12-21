@@ -1,0 +1,1006 @@
+import {
+  api, getToken, setToken, toast, mediaUrl, formatTime, renderAvatar, lastSeenLabel,
+} from './api.js';
+import { connectSocket } from './socket.js';
+import { ensureNotificationPermission, notifyMessage, playNotifySound } from './notifications.js';
+import { createRecorder, renderAudioPlayer } from './audio.js';
+
+const state = {
+  me: null,
+  settings: null,
+  chats: [],
+  directory: [],
+  activeId: null,
+  messages: [],
+  socket: null,
+  recorder: createRecorder(),
+  recording: false,
+  typingTimer: null,
+};
+
+const els = {
+  shell: document.getElementById('shell'),
+  chatList: document.getElementById('chat-list'),
+  empty: document.getElementById('empty-chat'),
+  active: document.getElementById('active-chat'),
+  messages: document.getElementById('messages'),
+  search: document.getElementById('search'),
+  text: document.getElementById('text'),
+  typing: document.getElementById('typing'),
+};
+
+function applyTheme(theme) {
+  document.documentElement.dataset.theme = theme === 'light' ? 'light' : 'dark';
+}
+
+function activeChat() {
+  return state.chats.find((chat) => chat.id === state.activeId) || null;
+}
+
+async function boot() {
+  if (!getToken()) {
+    location.replace('/');
+    return;
+  }
+  try {
+    const me = await api('/api/auth/me');
+    if (me.user.role === 'admin') {
+      location.replace('/admin');
+      return;
+    }
+    state.me = me.user;
+    state.settings = me.settings;
+    applyTheme(me.settings.theme);
+    renderMe();
+    await refreshChats();
+    connect();
+    await ensureNotificationPermission();
+    const wanted = Number(new URLSearchParams(location.search).get('chat'));
+    if (wanted) openChat(wanted);
+  } catch (err) {
+    setToken(null);
+    location.replace('/');
+  }
+}
+
+function renderMe() {
+  document.getElementById('me-name').textContent = state.me.displayName;
+  document.getElementById('me-user').textContent = `@${state.me.username}`;
+  renderAvatar(document.getElementById('me-avatar'), state.me);
+}
+
+async function refreshChats() {
+  const data = await api('/api/chats');
+  state.chats = data.chats;
+  renderChatList();
+  if (state.activeId) renderHeader();
+}
+
+function renderChatList() {
+  const q = els.search.value.trim().toLowerCase();
+  const items = state.chats.filter((chat) => {
+    if (!q) return true;
+    const hay = `${chat.title} ${chat.peer ? chat.peer.username : ''}`.toLowerCase();
+    return hay.includes(q);
+  });
+  els.chatList.replaceChildren();
+  if (!items.length) {
+    const empty = document.createElement('div');
+    empty.className = 'empty-chat';
+    empty.textContent = q ? 'Nenhuma conversa encontrada.' : 'Nenhuma conversa ainda. Toque em + para começar.';
+    els.chatList.appendChild(empty);
+    return;
+  }
+  items.forEach((chat) => {
+    const btn = document.createElement('button');
+    btn.className = `chat-item${chat.id === state.activeId ? ' active' : ''}`;
+    btn.type = 'button';
+    const avatar = document.createElement('div');
+    avatar.className = 'avatar';
+    renderAvatar(avatar, chat.peer || { displayName: chat.title, online: chat.type === 'group' && chat.onlineCount > 0 });
+    const meta = document.createElement('div');
+    meta.className = 'meta';
+    const row = document.createElement('div');
+    row.className = 'row';
+    const name = document.createElement('div');
+    name.className = 'name';
+    name.textContent = chat.title;
+    const time = document.createElement('time');
+    time.textContent = chat.lastMessage ? formatTime(chat.lastMessage.createdAt) : '';
+    row.append(name, time);
+    const preview = document.createElement('div');
+    preview.className = 'preview';
+    const prefix = chat.lastMessage && chat.lastMessage.senderId === state.me.id ? 'Você: ' : '';
+    preview.textContent = chat.lastMessage ? `${prefix}${chat.lastMessage.preview}` : 'Sem mensagens';
+    meta.append(row, preview);
+    const side = document.createElement('div');
+    if (chat.muted) {
+      const mute = document.createElement('div');
+      mute.title = 'Silenciada';
+      mute.setAttribute('aria-label', 'Conversa silenciada');
+      mute.innerHTML = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M6 9v6h3l4 3V6L9 9H6z"/><path d="M16 9l5 6M21 9l-5 6"/></svg>';
+      side.appendChild(mute);
+    }
+    if (chat.unread) {
+      const unread = document.createElement('div');
+      unread.className = 'unread';
+      unread.textContent = String(chat.unread);
+      side.appendChild(unread);
+    }
+    btn.append(avatar, meta, side);
+    btn.addEventListener('click', () => openChat(chat.id));
+    els.chatList.appendChild(btn);
+  });
+}
+
+function connect() {
+  state.socket = connectSocket();
+  state.socket.on('connect_error', () => toast('Sem conexão em tempo real.', 'error'));
+  state.socket.on('message:new', (message) => onIncoming(message));
+  state.socket.on('message:deleted', (payload) => {
+    if (payload.scope === 'all' && payload.chatId === state.activeId) {
+      const found = state.messages.find((item) => item.id === payload.messageId);
+      if (found) {
+        found.deletedForAll = true;
+        found.content = null;
+        found.attachmentPath = null;
+        renderMessages(false);
+      }
+    }
+    refreshChats().catch(() => {});
+  });
+  state.socket.on('receipt:delivered', (payload) => updateReceipt(payload, 'delivered'));
+  state.socket.on('receipt:read', (payload) => {
+    if (payload.chatId !== state.activeId) return;
+    state.messages.forEach((message) => {
+      if (!payload.messageIds.includes(message.id)) return;
+      const receipt = message.receipts.find((item) => item.userId === payload.readerId);
+      if (receipt) {
+        receipt.seenAt = payload.seenAt;
+        receipt.deliveredAt = receipt.deliveredAt || payload.seenAt;
+      }
+      if (message.senderId === state.me.id) message.status = statusOf(message);
+    });
+    renderMessages(false);
+  });
+  state.socket.on('typing', (payload) => {
+    if (payload.chatId !== state.activeId) return;
+    els.typing.textContent = payload.typing ? `${payload.displayName} está digitando...` : '';
+  });
+  state.socket.on('presence:update', (payload) => {
+    state.chats.forEach((chat) => {
+      if (chat.peer && chat.peer.id === payload.userId) {
+        chat.peer.online = payload.online;
+        chat.peer.lastSeenAt = payload.lastSeenAt;
+      }
+      chat.members.forEach((member) => {
+        if (member.id === payload.userId) {
+          member.online = payload.online;
+          member.lastSeenAt = payload.lastSeenAt;
+        }
+      });
+      chat.onlineCount = chat.members.filter((member) => member.online).length;
+    });
+    renderChatList();
+    renderHeader();
+  });
+  state.socket.on('single-view:opened', (payload) => {
+    if (payload.chatId !== state.activeId || payload.userId !== state.me.id) return;
+    const message = state.messages.find((item) => item.id === payload.messageId);
+    if (message && message.singleView) {
+      message.singleView.openedByMe = true;
+      message.singleView.available = false;
+      renderMessages(false);
+    }
+  });
+  state.socket.on('chat:updated', () => refreshChats().catch(() => {}));
+}
+
+function statusOf(message) {
+  const others = (message.receipts || []).filter((item) => item.userId !== message.senderId);
+  if (others.length && others.every((item) => item.seenAt)) return 'seen';
+  if (others.some((item) => item.deliveredAt)) return 'delivered';
+  return 'sent';
+}
+
+function updateReceipt(payload, kind) {
+  if (payload.chatId !== state.activeId) return;
+  const message = state.messages.find((item) => item.id === payload.messageId);
+  if (!message) return;
+  const receipt = message.receipts.find((item) => item.userId === payload.userId);
+  if (receipt && kind === 'delivered') receipt.deliveredAt = payload.deliveredAt;
+  if (message.senderId === state.me.id) message.status = statusOf(message);
+  renderMessages(false);
+}
+
+async function onIncoming(message) {
+  const mine = message.senderId === state.me.id;
+  if (message.chatId === state.activeId) {
+    if (!state.messages.some((item) => item.id === message.id)) state.messages.push(message);
+    renderMessages(true);
+    if (!mine) markRead(message.chatId);
+  }
+  await refreshChats();
+  if (mine) return;
+  const chat = state.chats.find((item) => item.id === message.chatId);
+  if (chat && chat.muted) return;
+  playNotifySound(state.settings.notifySound);
+  const preview = message.deletedForAll
+    ? 'Mensagem apagada'
+    : message.type === 'text'
+      ? message.content
+      : message.type === 'audio'
+        ? 'Áudio'
+        : message.type === 'single_view_photo'
+          ? 'Foto de visualização única'
+          : 'Foto';
+  notifyMessage({
+    title: message.sender ? message.sender.displayName : 'Nova mensagem',
+    body: preview,
+    chatId: message.chatId,
+    enabled: state.settings.desktopNotifications,
+  });
+}
+
+async function openChat(chatId) {
+  state.activeId = chatId;
+  els.shell.classList.add('chat-open');
+  els.empty.classList.add('hidden');
+  els.active.classList.remove('hidden');
+  els.active.style.display = 'flex';
+  renderChatList();
+  renderHeader();
+  els.messages.innerHTML = '<div class="loading-block"><div class="spinner"></div></div>';
+  if (state.socket) state.socket.emit('chat:join', { chatId });
+  try {
+    const data = await api(`/api/messages/chat/${chatId}`);
+    state.messages = data.messages;
+    renderMessages(true);
+    await markRead(chatId);
+    await refreshChats();
+  } catch (err) {
+    toast(err.message, 'error');
+  }
+}
+
+async function markRead(chatId) {
+  try {
+    await api(`/api/messages/chat/${chatId}/read`, { method: 'POST', json: {} });
+  } catch {
+    /* ignore */
+  }
+}
+
+function renderHeader() {
+  const chat = activeChat();
+  if (!chat) return;
+  document.getElementById('chat-name').textContent = chat.title;
+  renderAvatar(document.getElementById('chat-avatar'), chat.peer || { displayName: chat.title });
+  const status = document.getElementById('chat-status');
+  if (chat.type === 'direct' && chat.peer) status.textContent = lastSeenLabel(chat.peer);
+  else status.textContent = `${chat.memberCount} membros · ${chat.onlineCount} online`;
+  document.getElementById('btn-members').classList.toggle('hidden', chat.type !== 'group');
+  document.getElementById('btn-mute').title = chat.muted ? 'Ativar notificações' : 'Silenciar';
+}
+
+function tickSvg(status) {
+  const color = status === 'seen' ? '#53b7ff' : 'currentColor';
+  if (status === 'pending') {
+    return '<svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="6" fill="none" stroke="currentColor"/><path d="M8 5v3.2l2 1.2" fill="none" stroke="currentColor"/></svg>';
+  }
+  if (status === 'sent') {
+    return `<svg viewBox="0 0 16 12"><path d="M2 6.5l3 3 6-7" fill="none" stroke="${color}" stroke-width="1.6"/></svg>`;
+  }
+  return `<svg viewBox="0 0 20 12"><path d="M1.5 6.5l3 3 6-7" fill="none" stroke="${color}" stroke-width="1.6"/><path d="M7 6.5l3 3 6-7" fill="none" stroke="${color}" stroke-width="1.6"/></svg>`;
+}
+
+function renderMessages(scroll) {
+  const chat = activeChat();
+  els.messages.replaceChildren();
+  if (!state.messages.length) {
+    const empty = document.createElement('div');
+    empty.className = 'empty-chat';
+    empty.textContent = 'Nenhuma mensagem ainda. Envie a primeira e ela fica salva.';
+    els.messages.appendChild(empty);
+    return;
+  }
+  state.messages.forEach((message) => {
+    const bubble = document.createElement('article');
+    const mine = message.senderId === state.me.id;
+    bubble.className = `bubble ${mine ? 'out' : 'in'}`;
+    bubble.dataset.id = String(message.id);
+    if (!mine && chat && chat.type === 'group' && message.sender) {
+      const sender = document.createElement('div');
+      sender.className = 'sender';
+      sender.textContent = message.sender.displayName;
+      bubble.appendChild(sender);
+    }
+    if (message.deletedForAll) {
+      const deleted = document.createElement('div');
+      deleted.className = 'deleted';
+      deleted.textContent = 'Mensagem apagada';
+      bubble.appendChild(deleted);
+    } else if (message.type === 'text') {
+      const text = document.createElement('div');
+      text.className = 'text';
+      text.textContent = message.content || '';
+      bubble.appendChild(text);
+    } else if (message.type === 'image') {
+      const img = document.createElement('img');
+      img.className = 'photo';
+      img.alt = 'Foto';
+      img.src = mediaUrl(message.attachmentPath);
+      img.addEventListener('click', () => openImage(img.src));
+      bubble.appendChild(img);
+    } else if (message.type === 'audio') {
+      bubble.appendChild(renderAudioPlayer(mediaUrl(message.attachmentPath), message.durationMs));
+    } else if (message.type === 'single_view_photo') {
+      const card = document.createElement('div');
+      card.className = 'single-view-card';
+      if (mine) card.textContent = 'Foto de visualização única enviada';
+      else if (message.singleView && message.singleView.available) {
+        card.textContent = 'Foto de visualização única — toque para abrir';
+        card.addEventListener('click', () => openSingleView(message));
+      } else card.textContent = 'Foto de visualização única já aberta';
+      bubble.appendChild(card);
+    }
+    const foot = document.createElement('div');
+    foot.className = 'foot';
+    const time = document.createElement('time');
+    time.textContent = formatTime(message.createdAt);
+    foot.appendChild(time);
+    if (mine && !message.deletedForAll) {
+      const ticks = document.createElement('span');
+      ticks.className = 'ticks';
+      ticks.title = receiptTitle(message);
+      ticks.innerHTML = tickSvg(message.pending ? 'pending' : message.status || 'sent');
+      foot.appendChild(ticks);
+    }
+    bubble.appendChild(foot);
+    bubble.addEventListener('click', (event) => {
+      if (event.target.closest('button, input, img, .single-view-card')) return;
+      openMessageMenu(event, message);
+    });
+    els.messages.appendChild(bubble);
+  });
+  if (scroll) els.messages.scrollTop = els.messages.scrollHeight;
+}
+
+function receiptTitle(message) {
+  const seen = (message.receipts || []).filter((item) => item.userId !== message.senderId && item.seenAt);
+  if (!seen.length) return message.status === 'delivered' ? 'Entregue' : 'Enviada';
+  return `Visto por: ${seen.map((item) => `${item.displayName} às ${formatTime(item.seenAt)}`).join(', ')}`;
+}
+
+function openImage(src) {
+  const viewer = document.createElement('div');
+  viewer.className = 'viewer';
+  const img = document.createElement('img');
+  img.src = src;
+  img.alt = 'Foto';
+  viewer.appendChild(img);
+  viewer.addEventListener('click', () => viewer.remove());
+  document.body.appendChild(viewer);
+}
+
+async function openSingleView(message) {
+  try {
+    const res = await fetch(`/api/single-view/${message.id}`, {
+      headers: { Authorization: `Bearer ${getToken()}` },
+      credentials: 'same-origin',
+    });
+    if (!res.ok) {
+      const data = await res.json().catch(() => ({}));
+      throw new Error(data.error || 'Não foi possível abrir a foto.');
+    }
+    const blob = await res.blob();
+    const url = URL.createObjectURL(blob);
+    const viewer = document.createElement('div');
+    viewer.className = 'viewer';
+    viewer.addEventListener('contextmenu', (event) => event.preventDefault());
+    const banner = document.createElement('div');
+    banner.className = 'banner';
+    banner.textContent = 'Visualização única';
+    const img = document.createElement('img');
+    img.src = url;
+    img.alt = 'Foto de visualização única';
+    img.draggable = false;
+    img.addEventListener('contextmenu', (event) => event.preventDefault());
+    viewer.append(banner, img);
+    const close = () => {
+      URL.revokeObjectURL(url);
+      viewer.remove();
+      if (message.singleView) {
+        message.singleView.available = false;
+        message.singleView.openedByMe = true;
+      }
+      renderMessages(false);
+    };
+    viewer.addEventListener('click', close);
+    document.body.appendChild(viewer);
+    if (message.singleView) message.singleView.available = false;
+  } catch (err) {
+    toast(err.message, 'error');
+    renderMessages(false);
+  }
+}
+
+function openMessageMenu(event, message) {
+  document.querySelectorAll('.menu').forEach((node) => node.remove());
+  const menu = document.createElement('div');
+  menu.className = 'menu';
+  menu.style.left = `${Math.min(event.clientX, window.innerWidth - 200)}px`;
+  menu.style.top = `${Math.min(event.clientY, window.innerHeight - 140)}px`;
+  const add = (label, fn) => {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.textContent = label;
+    btn.addEventListener('click', () => {
+      menu.remove();
+      fn();
+    });
+    menu.appendChild(btn);
+  };
+  if (message.type === 'text' && message.content && !message.deletedForAll) {
+    add('Copiar texto', async () => {
+      await navigator.clipboard.writeText(message.content);
+      toast('Texto copiado.');
+    });
+  }
+  if (message.senderId === state.me.id && !message.deletedForAll) {
+    add('Apagar para todos', () => deleteMessage(message, 'all'));
+  }
+  add('Apagar para mim', () => deleteMessage(message, 'me'));
+  document.body.appendChild(menu);
+  const closer = (ev) => {
+    if (!menu.contains(ev.target)) {
+      menu.remove();
+      document.removeEventListener('click', closer);
+    }
+  };
+  setTimeout(() => document.addEventListener('click', closer), 0);
+}
+
+async function deleteMessage(message, scope) {
+  try {
+    await api(`/api/messages/${message.id}/delete`, { method: 'POST', json: { scope } });
+    if (scope === 'me') {
+      state.messages = state.messages.filter((item) => item.id !== message.id);
+    } else {
+      message.deletedForAll = true;
+      message.content = null;
+    }
+    renderMessages(false);
+    await refreshChats();
+  } catch (err) {
+    toast(err.message, 'error');
+  }
+}
+
+async function sendText() {
+  const content = els.text.value.trim();
+  if (!content || !state.activeId) return;
+  els.text.value = '';
+  const temp = {
+    id: `tmp-${Date.now()}`,
+    chatId: state.activeId,
+    senderId: state.me.id,
+    type: 'text',
+    content,
+    createdAt: new Date().toISOString(),
+    pending: true,
+    receipts: [],
+    deletedForAll: false,
+  };
+  state.messages.push(temp);
+  renderMessages(true);
+  state.socket.emit('message:send', { chatId: state.activeId, content }, (result) => {
+    state.messages = state.messages.filter((item) => item.id !== temp.id);
+    if (!result || result.error) {
+      toast((result && result.error) || 'Falha ao enviar.', 'error');
+      renderMessages(true);
+      return;
+    }
+    if (!state.messages.some((item) => item.id === result.message.id)) state.messages.push(result.message);
+    renderMessages(true);
+    refreshChats().catch(() => {});
+  });
+}
+
+function openSheet(title, bodyBuilder) {
+  const backdrop = document.createElement('div');
+  backdrop.className = 'modal-backdrop';
+  const sheet = document.createElement('div');
+  sheet.className = 'sheet';
+  const head = document.createElement('div');
+  head.className = 'sheet-head';
+  const heading = document.createElement('h3');
+  heading.textContent = title;
+  const closeBtn = document.createElement('button');
+  closeBtn.className = 'ghost';
+  closeBtn.type = 'button';
+  closeBtn.textContent = 'Fechar';
+  const close = () => {
+    backdrop.remove();
+    document.removeEventListener('keydown', onKey);
+  };
+  const onKey = (event) => {
+    if (event.key === 'Escape') close();
+  };
+  closeBtn.addEventListener('click', close);
+  head.append(heading, closeBtn);
+  sheet.appendChild(head);
+  bodyBuilder(sheet, close);
+  backdrop.appendChild(sheet);
+  backdrop.addEventListener('click', (event) => {
+    if (event.target === backdrop) close();
+  });
+  document.addEventListener('keydown', onKey);
+  document.body.appendChild(backdrop);
+  return backdrop;
+}
+
+async function openDirectory() {
+  const data = await api('/api/chats/directory');
+  state.directory = data.users;
+  openSheet('Nova conversa', (sheet, close) => {
+    const search = document.createElement('input');
+    search.className = 'field';
+    search.placeholder = 'Buscar usuário';
+    const list = document.createElement('div');
+    const draw = () => {
+      list.replaceChildren();
+      const q = search.value.trim().toLowerCase();
+      state.directory
+        .filter((user) => `${user.displayName} ${user.username}`.toLowerCase().includes(q))
+        .forEach((user) => {
+          const btn = document.createElement('button');
+          btn.className = 'user-pick';
+          btn.type = 'button';
+          const avatar = document.createElement('div');
+          avatar.className = 'avatar';
+          renderAvatar(avatar, user);
+          const label = document.createElement('div');
+          const strong = document.createElement('strong');
+          strong.textContent = user.displayName;
+          const small = document.createElement('div');
+          small.textContent = `@${user.username}`;
+          label.append(strong, small);
+          btn.append(avatar, label);
+          btn.addEventListener('click', async () => {
+            try {
+              const created = await api('/api/chats/direct', { method: 'POST', json: { userId: user.id } });
+              close();
+              await refreshChats();
+              openChat(created.chat.id);
+            } catch (err) {
+              toast(err.message, 'error');
+            }
+          });
+          list.appendChild(btn);
+        });
+    };
+    search.addEventListener('input', draw);
+    sheet.append(search, list);
+    draw();
+  });
+}
+
+async function openGroupCreator() {
+  const data = await api('/api/chats/directory');
+  state.directory = data.users;
+  openSheet('Novo grupo', (sheet, close) => {
+    const name = document.createElement('input');
+    name.className = 'field';
+    name.placeholder = 'Nome do grupo';
+    const list = document.createElement('div');
+    const selected = new Set();
+    state.directory.forEach((user) => {
+      const row = document.createElement('label');
+      row.className = 'user-pick';
+      const box = document.createElement('input');
+      box.type = 'checkbox';
+      box.addEventListener('change', () => {
+        if (box.checked) selected.add(user.id);
+        else selected.delete(user.id);
+      });
+      const avatar = document.createElement('div');
+      avatar.className = 'avatar';
+      renderAvatar(avatar, user);
+      const label = document.createElement('span');
+      label.textContent = `${user.displayName} (@${user.username})`;
+      row.append(box, avatar, label);
+      list.appendChild(row);
+    });
+    const create = document.createElement('button');
+    create.className = 'solid';
+    create.type = 'button';
+    create.textContent = 'Criar grupo';
+    create.addEventListener('click', async () => {
+      create.disabled = true;
+      try {
+        const created = await api('/api/chats/group', {
+          method: 'POST',
+          json: { title: name.value, memberIds: [...selected] },
+        });
+        close();
+        await refreshChats();
+        openChat(created.chat.id);
+      } catch (err) {
+        toast(err.message, 'error');
+        create.disabled = false;
+      }
+    });
+    sheet.append(name, list, create);
+  });
+}
+
+function openMembers() {
+  const chat = activeChat();
+  if (!chat) return;
+  openSheet('Membros do grupo', (sheet, close) => {
+    chat.members.forEach((member) => {
+      const row = document.createElement('div');
+      row.className = 'member-row';
+      const avatar = document.createElement('div');
+      avatar.className = 'avatar';
+      renderAvatar(avatar, member);
+      const label = document.createElement('div');
+      label.textContent = `${member.displayName}${member.id === chat.ownerId ? ' · dono' : ''}`;
+      row.append(avatar, label);
+      if (chat.ownerId === state.me.id && member.id !== state.me.id) {
+        const remove = document.createElement('button');
+        remove.className = 'ghost';
+        remove.type = 'button';
+        remove.textContent = 'Remover';
+        remove.addEventListener('click', async () => {
+          try {
+            await api(`/api/chats/${chat.id}/members/${member.id}`, { method: 'DELETE' });
+            close();
+            await refreshChats();
+            openChat(chat.id);
+          } catch (err) {
+            toast(err.message, 'error');
+          }
+        });
+        row.appendChild(remove);
+      }
+      sheet.appendChild(row);
+    });
+    if (chat.ownerId === state.me.id) {
+      const add = document.createElement('button');
+      add.className = 'solid';
+      add.type = 'button';
+      add.textContent = 'Adicionar pessoas';
+      add.addEventListener('click', async () => {
+        const data = await api('/api/chats/directory');
+        const existing = new Set(chat.members.map((member) => member.id));
+        close();
+        openSheet('Adicionar membros', (inner, closeInner) => {
+          const selected = new Set();
+          data.users.filter((user) => !existing.has(user.id)).forEach((user) => {
+            const row = document.createElement('label');
+            row.className = 'user-pick';
+            const box = document.createElement('input');
+            box.type = 'checkbox';
+            box.addEventListener('change', () => {
+              if (box.checked) selected.add(user.id);
+              else selected.delete(user.id);
+            });
+            const span = document.createElement('span');
+            span.textContent = user.displayName;
+            row.append(box, span);
+            inner.appendChild(row);
+          });
+          const save = document.createElement('button');
+          save.className = 'solid';
+          save.type = 'button';
+          save.textContent = 'Adicionar';
+          save.addEventListener('click', async () => {
+            try {
+              await api(`/api/chats/${chat.id}/members`, { method: 'POST', json: { memberIds: [...selected] } });
+              closeInner();
+              await refreshChats();
+              openChat(chat.id);
+            } catch (err) {
+              toast(err.message, 'error');
+            }
+          });
+          inner.appendChild(save);
+        });
+      });
+      sheet.appendChild(add);
+    }
+    const leave = document.createElement('button');
+    leave.className = 'ghost';
+    leave.type = 'button';
+    leave.textContent = 'Sair do grupo';
+    leave.addEventListener('click', async () => {
+      try {
+        await api(`/api/chats/${chat.id}/members/${state.me.id}`, { method: 'DELETE' });
+        close();
+        state.activeId = null;
+        els.active.classList.add('hidden');
+        els.empty.classList.remove('hidden');
+        els.shell.classList.remove('chat-open');
+        await refreshChats();
+      } catch (err) {
+        toast(err.message, 'error');
+      }
+    });
+    sheet.appendChild(leave);
+  });
+}
+
+async function openProfile() {
+  const me = await api('/api/auth/me');
+  state.me = me.user;
+  state.settings = me.settings;
+  openSheet('Perfil', (sheet, close) => {
+    const avatar = document.createElement('div');
+    avatar.className = 'avatar';
+    avatar.style.width = '72px';
+    avatar.style.height = '72px';
+    renderAvatar(avatar, state.me);
+    const file = document.createElement('input');
+    file.type = 'file';
+    file.accept = 'image/jpeg,image/png,image/webp,image/gif';
+    file.className = 'sr-only';
+    file.id = 'avatar-file';
+    const fileLabel = document.createElement('label');
+    fileLabel.className = 'file-btn';
+    fileLabel.htmlFor = 'avatar-file';
+    fileLabel.textContent = 'Trocar foto';
+    file.addEventListener('change', async () => {
+      if (!file.files[0]) return;
+      const body = new FormData();
+      body.append('avatar', file.files[0]);
+      try {
+        const data = await api('/api/auth/avatar', { method: 'POST', body });
+        state.me = data.user;
+        renderMe();
+        renderAvatar(avatar, state.me);
+        toast('Foto atualizada.');
+      } catch (err) {
+        toast(err.message, 'error');
+      }
+    });
+    const userLine = document.createElement('p');
+    userLine.textContent = `Usuário: @${state.me.username}`;
+    const stats = document.createElement('p');
+    stats.className = 'muted';
+    stats.textContent = `${me.chatCount} ${me.chatCount === 1 ? 'conversa' : 'conversas'} · desde ${new Date(state.me.createdAt).toLocaleDateString('pt-BR')}`;
+    const name = document.createElement('input');
+    name.className = 'field';
+    name.value = state.me.displayName;
+    const saveName = document.createElement('button');
+    saveName.className = 'solid';
+    saveName.type = 'button';
+    saveName.textContent = 'Salvar nome';
+    saveName.addEventListener('click', async () => {
+      try {
+        const data = await api('/api/auth/profile', { method: 'PATCH', json: { displayName: name.value } });
+        state.me = data.user;
+        renderMe();
+        toast('Nome atualizado.');
+      } catch (err) {
+        toast(err.message, 'error');
+      }
+    });
+    const current = document.createElement('input');
+    current.className = 'field';
+    current.type = 'password';
+    current.placeholder = 'Senha atual';
+    const next = document.createElement('input');
+    next.className = 'field';
+    next.type = 'password';
+    next.placeholder = 'Nova senha';
+    const savePass = document.createElement('button');
+    savePass.className = 'ghost';
+    savePass.type = 'button';
+    savePass.textContent = 'Alterar senha';
+    savePass.addEventListener('click', async () => {
+      try {
+        await api('/api/auth/password', {
+          method: 'POST',
+          json: { currentPassword: current.value, newPassword: next.value },
+        });
+        toast('Senha alterada.');
+        current.value = '';
+        next.value = '';
+      } catch (err) {
+        toast(err.message, 'error');
+      }
+    });
+    const sound = check('Som de notificação', state.settings.notifySound, async (value) => {
+      const data = await api('/api/auth/settings', { method: 'PATCH', json: { notifySound: value } });
+      state.settings = data.settings;
+    });
+    const desktop = check('Notificações do sistema', state.settings.desktopNotifications, async (value) => {
+      const data = await api('/api/auth/settings', { method: 'PATCH', json: { desktopNotifications: value } });
+      state.settings = data.settings;
+    });
+    const theme = check('Tema claro', state.settings.theme === 'light', async (value) => {
+      const data = await api('/api/auth/settings', { method: 'PATCH', json: { theme: value ? 'light' : 'dark' } });
+      state.settings = data.settings;
+      applyTheme(state.settings.theme);
+    });
+    const logout = document.createElement('button');
+    logout.className = 'ghost';
+    logout.type = 'button';
+    logout.textContent = 'Sair';
+    logout.addEventListener('click', async () => {
+      try { await api('/api/auth/logout', { method: 'POST', json: {} }); } catch { /* ignore */ }
+      setToken(null);
+      location.replace('/');
+    });
+    sheet.append(avatar, file, fileLabel, userLine, stats, name, saveName, current, next, savePass, sound, desktop, theme, logout);
+  });
+}
+
+function check(label, value, onChange) {
+  const row = document.createElement('label');
+  row.className = 'checkline';
+  const box = document.createElement('input');
+  box.type = 'checkbox';
+  box.checked = value;
+  box.addEventListener('change', () => onChange(box.checked).catch((err) => toast(err.message, 'error')));
+  const span = document.createElement('span');
+  span.textContent = label;
+  row.append(box, span);
+  return row;
+}
+
+function openImageComposer(file) {
+  openSheet('Enviar foto', (sheet, close) => {
+    const preview = document.createElement('div');
+    preview.className = 'preview-send';
+    const img = document.createElement('img');
+    img.src = URL.createObjectURL(file);
+    img.alt = 'Prévia';
+    preview.appendChild(img);
+    const single = document.createElement('label');
+    single.className = 'checkline';
+    const box = document.createElement('input');
+    box.type = 'checkbox';
+    const span = document.createElement('span');
+    span.textContent = 'Visualização única';
+    single.append(box, span);
+    const send = document.createElement('button');
+    send.className = 'solid';
+    send.type = 'button';
+    send.textContent = 'Enviar';
+    send.addEventListener('click', async () => {
+      send.disabled = true;
+      const body = new FormData();
+      body.append('file', file);
+      body.append('kind', 'image');
+      body.append('singleView', box.checked ? '1' : '0');
+      try {
+        await api(`/api/messages/chat/${state.activeId}/media`, { method: 'POST', body });
+        close();
+      } catch (err) {
+        toast(err.message, 'error');
+        send.disabled = false;
+      }
+    });
+    sheet.append(preview, single, send);
+  });
+}
+
+async function toggleRecord() {
+  const mic = document.getElementById('btn-mic');
+  if (!state.recording) {
+    try {
+      await state.recorder.start((ms) => {
+        mic.title = `Gravando ${Math.floor(ms / 1000)}s`;
+      });
+      state.recording = true;
+      mic.style.background = 'rgba(227,107,107,0.3)';
+      toast('Gravando... toque de novo para enviar, ou use Esc para cancelar.');
+    } catch {
+      toast('Não foi possível acessar o microfone.', 'error');
+    }
+    return;
+  }
+  try {
+    const recorded = await state.recorder.finish();
+    state.recording = false;
+    mic.style.background = '';
+    const body = new FormData();
+    const ext = recorded.type.includes('mp4') ? 'mp4' : recorded.type.includes('ogg') ? 'ogg' : 'webm';
+    body.append('file', recorded.blob, `audio.${ext}`);
+    body.append('kind', 'audio');
+    body.append('durationMs', String(recorded.durationMs));
+    await api(`/api/messages/chat/${state.activeId}/media`, { method: 'POST', body });
+  } catch (err) {
+    state.recording = false;
+    mic.style.background = '';
+    toast(err.message || 'Falha ao enviar o áudio.', 'error');
+  }
+}
+
+document.getElementById('composer').addEventListener('submit', (event) => {
+  event.preventDefault();
+  sendText();
+});
+els.text.addEventListener('keydown', (event) => {
+  if (event.key === 'Enter' && !event.shiftKey) {
+    event.preventDefault();
+    sendText();
+  }
+});
+els.text.addEventListener('input', () => {
+  if (!state.socket || !state.activeId) return;
+  state.socket.emit('typing', { chatId: state.activeId, typing: true });
+  clearTimeout(state.typingTimer);
+  state.typingTimer = setTimeout(() => {
+    state.socket.emit('typing', { chatId: state.activeId, typing: false });
+  }, 900);
+});
+els.search.addEventListener('input', renderChatList);
+document.getElementById('btn-new').addEventListener('click', () => openDirectory().catch((err) => toast(err.message, 'error')));
+document.getElementById('btn-group').addEventListener('click', () => openGroupCreator().catch((err) => toast(err.message, 'error')));
+document.getElementById('btn-profile').addEventListener('click', () => openProfile().catch((err) => toast(err.message, 'error')));
+document.getElementById('btn-members').addEventListener('click', openMembers);
+document.getElementById('btn-back').addEventListener('click', () => {
+  els.shell.classList.remove('chat-open');
+});
+document.getElementById('btn-mute').addEventListener('click', async () => {
+  const chat = activeChat();
+  if (!chat) return;
+  try {
+    await api(`/api/chats/${chat.id}/mute`, { method: 'POST', json: { muted: !chat.muted } });
+    await refreshChats();
+    toast(chat.muted ? 'Notificações ativadas.' : 'Conversa silenciada.');
+  } catch (err) {
+    toast(err.message, 'error');
+  }
+});
+document.getElementById('btn-attach').addEventListener('click', () => {
+  if (!state.activeId) return;
+  document.getElementById('file-image').click();
+});
+document.getElementById('file-image').addEventListener('change', (event) => {
+  const file = event.target.files[0];
+  event.target.value = '';
+  if (file) openImageComposer(file);
+});
+document.getElementById('btn-mic').addEventListener('click', () => {
+  if (!state.activeId) return;
+  toggleRecord();
+});
+document.getElementById('btn-emoji').addEventListener('click', () => {
+  const existing = document.querySelector('.emoji-pop');
+  if (existing) {
+    existing.remove();
+    return;
+  }
+  const pop = document.createElement('div');
+  pop.className = 'emoji-pop';
+  ['😀','😁','😂','😍','😊','😉','🙌','👍','🙏','🔥','🎉','❤️','😎','😢','😮','🤝'].forEach((emoji) => {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.textContent = emoji;
+    btn.addEventListener('click', () => {
+      els.text.value += emoji;
+      pop.remove();
+      els.text.focus();
+    });
+    pop.appendChild(btn);
+  });
+  document.getElementById('composer').appendChild(pop);
+});
+document.addEventListener('keydown', (event) => {
+  if (event.key === 'Escape' && state.recording) {
+    state.recorder.cancel();
+    state.recording = false;
+    document.getElementById('btn-mic').style.background = '';
+    toast('Gravação cancelada.');
+  }
+});
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible' && state.activeId) markRead(state.activeId);
+});
+
+boot();

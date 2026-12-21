@@ -1,0 +1,17 @@
+node_modules/
+data/*.db
+data/*.db-*
+data/backups/
+data/.jwt_secret
+uploads/images/*
+uploads/audio/*
+uploads/avatars/*
+viz_unic/*
+!uploads/images/.gitkeep
+!uploads/audio/.gitkeep
+!uploads/avatars/.gitkeep
+!viz_unic/.gitkeep
+!data/backups/.gitkeep
+.env
+*.log
+.DS_Store
