@@ -16,6 +16,7 @@ const adminRoutes = require('./routes/admin.routes');
 ensureFolders();
 openDatabase();
 getJwtSecret();
+require('./push').loadVapid();
 
 const app = express();
 const server = http.createServer(app);
@@ -39,6 +40,17 @@ app.use('/api/chats', chatRoutes);
 app.use('/api/messages', messageRoutes);
 app.use('/api', uploadRoutes);
 app.use('/admin/api', adminRoutes);
+
+app.get('/manifest.webmanifest', (_req, res) => {
+  res.setHeader('Content-Type', 'application/manifest+json');
+  res.sendFile(path.join(PUBLIC_DIR, 'manifest.webmanifest'));
+});
+
+app.get('/sw.js', (_req, res) => {
+  res.setHeader('Cache-Control', 'no-cache');
+  res.setHeader('Service-Worker-Allowed', '/');
+  res.sendFile(path.join(PUBLIC_DIR, 'sw.js'));
+});
 
 app.use(express.static(PUBLIC_DIR, { index: false, dotfiles: 'deny' }));
 

@@ -52,9 +52,11 @@ No perfil, cada pessoa pode criar um código numérico de bloqueio. Com o códig
 2. Em **Nova conversa**, abra o outro usuário e envie texto, foto ou áudio.
 3. Os tiques mostram envio, entrega e leitura. O cabeçalho mostra online ou o último horário visto.
 4. Em uma foto, marque **Visualização única** antes de enviar. O destinatário abre uma vez; depois a imagem some do chat e permanece no painel admin.
-5. Clique em uma mensagem para copiar, apagar para mim ou apagar para todos.
-6. Use o sino no cabeçalho para silenciar a conversa. A preferência continua depois de reiniciar.
-7. No perfil, altere nome, foto, senha, som e tema.
+5. Toque em uma mensagem para responder, encaminhar, copiar ou apagar. No celular, deslize a mensagem para a direita para responder.
+6. O botão de teclado abre o teclado do próprio site, que fica abaixo da conversa e não cobre a tela.
+7. Nas configurações, ative as notificações do navegador e use Adicionar à tela de início.
+8. Use o sino no cabeçalho para silenciar a conversa. A preferência continua depois de reiniciar.
+9. No perfil, altere nome, foto, senha, som e tema.
 
 ## Painel administrativo
 
@@ -79,6 +81,12 @@ O sistema mantém no máximo os 20 backups mais recentes.
 7. Silenciar a conversa, trocar avatar e nome de perfil continuam depois de reiniciar.
 8. Encerrar e subir o servidor de novo mantém usuários, conversas, mensagens, mídias e configurações. Novos backups aparecem em `data/backups/`.
 9. O layout funciona em tela larga e em celular.
+
+## Celular, notificações e Railway
+
+Nas configurações, use **Ativar notificações** e **Adicionar à tela de início**. No iPhone, o Safari só entrega notificação do sistema depois que o app está na tela de início: toque em Compartilhar e em Adicionar à Tela de Início.
+
+O Railway usa `npm start` e a porta da variável `PORT`. Para o banco e as mídias continuarem depois de um novo deploy, monte um volume em `/data` do projeto, ou nas pastas `data`, `uploads` e `viz_unic`.
 
 ## Persistência
 

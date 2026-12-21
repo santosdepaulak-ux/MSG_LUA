@@ -91,6 +91,7 @@ router.post('/chat/:chatId/media', upload.single('file'), (req, res) => {
         type: 'image',
         content: null,
         attachmentPath: saved.relative,
+        replyToId: req.body.replyToId,
       });
       scheduleBackup('imagem');
     } else if (kind === 'audio') {
@@ -103,6 +104,7 @@ router.post('/chat/:chatId/media', upload.single('file'), (req, res) => {
         content: null,
         attachmentPath: saved.relative,
         durationMs,
+        replyToId: req.body.replyToId,
       });
       scheduleBackup('áudio');
     } else {
@@ -118,6 +120,45 @@ router.post('/chat/:chatId/media', upload.single('file'), (req, res) => {
   } catch (err) {
     console.error('[messages] media', err);
     res.status(err.status || 500).json({ error: err.status ? err.message : 'Não foi possível enviar a mídia.' });
+  }
+});
+
+router.post('/:id/forward', (req, res) => {
+  try {
+    const messageId = Number(req.params.id);
+    const source = require('../db').getDb().prepare('SELECT * FROM messages WHERE id = ?').get(messageId);
+    if (!source || !chatService.isMember(source.chat_id, req.user.id)) {
+      return res.status(404).json({ error: 'Mensagem não encontrada.' });
+    }
+    if (source.deleted_for_all) {
+      return res.status(400).json({ error: 'Não é possível encaminhar uma mensagem apagada.' });
+    }
+    if (source.type === 'single_view_photo') {
+      return res.status(400).json({ error: 'Foto de visualização única não pode ser encaminhada.' });
+    }
+    const chatIds = [...new Set((req.body.chatIds || []).map(Number).filter(Boolean))];
+    if (!chatIds.length) return res.status(400).json({ error: 'Escolha pelo menos uma conversa.' });
+    const created = [];
+    chatIds.forEach((chatId) => {
+      if (!chatService.isMember(chatId, req.user.id)) return;
+      const message = chatService.insertMessage({
+        chatId,
+        senderId: req.user.id,
+        type: source.type,
+        content: source.content,
+        attachmentPath: source.attachment_path,
+        durationMs: source.duration_ms,
+        forwarded: true,
+      });
+      scheduleBackup('encaminhar');
+      if (typeof req.app.get('broadcastMessage') === 'function') req.app.get('broadcastMessage')(message);
+      created.push(chatService.serializeMessage(message, req.user.id));
+    });
+    if (!created.length) return res.status(400).json({ error: 'Nenhuma conversa válida para encaminhar.' });
+    res.status(201).json({ messages: created });
+  } catch (err) {
+    console.error('[messages] forward', err);
+    res.status(err.status || 500).json({ error: err.status ? err.message : 'Não foi possível encaminhar.' });
   }
 });
 

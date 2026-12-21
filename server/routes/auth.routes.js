@@ -17,6 +17,7 @@ const { rateLimit } = require('../security');
 const { nowIso } = require('../time');
 const { scheduleBackup } = require('../backup');
 const { saveAvatar, httpError } = require('../media');
+const push = require('../push');
 
 const router = express.Router();
 const upload = multer({
@@ -225,6 +226,25 @@ router.post('/lock-code/remove', requireUnlocked, (req, res) => {
   } catch (err) {
     console.error('[auth] lock-remove', err);
     res.status(500).json({ error: 'Não foi possível remover o código.' });
+  }
+});
+
+router.get('/push-key', requireAuth, (req, res) => {
+  try {
+    res.json({ publicKey: push.getPublicKey() });
+  } catch (err) {
+    console.error('[auth] push-key', err);
+    res.status(500).json({ error: 'Não foi possível preparar as notificações.' });
+  }
+});
+
+router.post('/push-subscribe', requireUnlocked, (req, res) => {
+  try {
+    push.saveSubscription(req.user.id, req.body.subscription);
+    res.json({ ok: true });
+  } catch (err) {
+    console.error('[auth] push-subscribe', err);
+    res.status(err.status || 500).json({ error: err.status ? err.message : 'Não foi possível ativar as notificações.' });
   }
 });
 

@@ -105,6 +105,8 @@ function applySchema(database) {
       content TEXT,
       attachment_path TEXT,
       duration_ms INTEGER,
+      reply_to_id INTEGER,
+      forwarded INTEGER NOT NULL DEFAULT 0,
       created_at TEXT NOT NULL,
       deleted_for_all INTEGER NOT NULL DEFAULT 0,
       FOREIGN KEY (chat_id) REFERENCES chats(id),
@@ -171,6 +173,16 @@ function applySchema(database) {
     CREATE INDEX IF NOT EXISTS idx_sessions_user ON sessions(user_id);
     CREATE INDEX IF NOT EXISTS idx_deleted_log_time ON deleted_messages_log(deleted_at);
     CREATE INDEX IF NOT EXISTS idx_single_view_message ON single_view_media(message_id);
+
+    CREATE TABLE IF NOT EXISTS push_subscriptions (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      user_id INTEGER NOT NULL,
+      endpoint TEXT UNIQUE NOT NULL,
+      p256dh TEXT NOT NULL,
+      auth TEXT NOT NULL,
+      created_at TEXT NOT NULL,
+      FOREIGN KEY (user_id) REFERENCES users(id)
+    );
   `);
 
   const userCols = database.prepare('PRAGMA table_info(users)').all().map((c) => c.name);
@@ -195,6 +207,12 @@ function applySchema(database) {
   const msgCols = database.prepare('PRAGMA table_info(messages)').all().map((c) => c.name);
   if (!msgCols.includes('duration_ms')) {
     database.exec('ALTER TABLE messages ADD COLUMN duration_ms INTEGER');
+  }
+  if (!msgCols.includes('reply_to_id')) {
+    database.exec('ALTER TABLE messages ADD COLUMN reply_to_id INTEGER');
+  }
+  if (!msgCols.includes('forwarded')) {
+    database.exec('ALTER TABLE messages ADD COLUMN forwarded INTEGER NOT NULL DEFAULT 0');
   }
   const settingCols = database.prepare('PRAGMA table_info(user_settings)').all().map((c) => c.name);
   if (!settingCols.includes('theme')) {

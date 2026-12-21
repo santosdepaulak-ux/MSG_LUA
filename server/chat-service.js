@@ -286,6 +286,8 @@ function serializeMessage(message, viewerId) {
     durationMs: message.duration_ms,
     createdAt: message.created_at,
     deletedForAll,
+    forwarded: Boolean(message.forwarded),
+    replyTo: replyPreview(message.reply_to_id),
     hiddenForMe: Boolean(hidden),
     status: message.sender_id === viewerId ? status : undefined,
     receipts: receipts.map((r) => ({
@@ -338,17 +340,55 @@ function listMessages(chatId, viewerId, beforeId, limit = 80) {
   return rows.reverse().map((row) => serializeMessage(row, viewerId));
 }
 
-function insertMessage({ chatId, senderId, type, content, attachmentPath, durationMs, singleView }) {
+function replyPreview(replyToId) {
+  if (!replyToId) return null;
+  const original = getDb().prepare('SELECT * FROM messages WHERE id = ?').get(replyToId);
+  if (!original) return null;
+  const sender = getUserById(original.sender_id);
+  let preview = original.content || '';
+  if (original.deleted_for_all) preview = 'Mensagem apagada';
+  else if (original.type === 'image') preview = 'Foto';
+  else if (original.type === 'audio') preview = 'Áudio';
+  else if (original.type === 'single_view_photo') preview = 'Foto de visualização única';
+  return {
+    id: original.id,
+    senderName: sender ? sender.display_name : 'Mensagem',
+    type: original.type,
+    preview,
+  };
+}
+
+function insertMessage({ chatId, senderId, type, content, attachmentPath, durationMs, singleView, replyToId, forwarded }) {
   const db = getDb();
   const created = nowIso();
   const members = memberIds(chatId);
+  let replyId = null;
+  if (replyToId) {
+    const original = db.prepare('SELECT * FROM messages WHERE id = ? AND chat_id = ?').get(Number(replyToId), chatId);
+    if (!original) {
+      const err = new Error('A mensagem respondida não está nesta conversa.');
+      err.status = 400;
+      throw err;
+    }
+    replyId = original.id;
+  }
   const messageId = withTransaction(() => {
     const info = db
       .prepare(
-        `INSERT INTO messages (chat_id, sender_id, type, content, attachment_path, duration_ms, created_at, deleted_for_all)
-         VALUES (?, ?, ?, ?, ?, ?, ?, 0)`
+        `INSERT INTO messages (chat_id, sender_id, type, content, attachment_path, duration_ms, reply_to_id, forwarded, created_at, deleted_for_all)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0)`
       )
-      .run(chatId, senderId, type, content || null, attachmentPath || null, durationMs || null, created);
+      .run(
+        chatId,
+        senderId,
+        type,
+        content || null,
+        attachmentPath || null,
+        durationMs || null,
+        replyId,
+        forwarded ? 1 : 0,
+        created
+      );
     const id = info.lastInsertRowid;
     const receipt = db.prepare(
       'INSERT INTO message_receipts (message_id, user_id, delivered_at, seen_at) VALUES (?, ?, ?, ?)'
@@ -570,4 +610,5 @@ module.exports = {
   removeGroupMember,
   markSingleViewSeen,
   safeJson,
+  replyPreview,
 };

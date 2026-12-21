@@ -2,9 +2,12 @@ import {
   api, getToken, setToken, toast, mediaUrl, formatTime, renderAvatar, lastSeenLabel,
 } from './api.js';
 import { connectSocket } from './socket.js';
-import { ensureNotificationPermission, notifyMessage, playNotifySound } from './notifications.js';
+import {
+  ensureNotificationPermission, notifyMessage, playNotifySound, enableNativeNotifications, addToHomeScreen,
+} from './notifications.js';
 import { createRecorder, renderAudioPlayer } from './audio.js';
 import { ensureAppOpen, watchAppLock } from './gate.js';
+import { createKeyboard } from './keyboard.js';
 
 const state = {
   me: null,
@@ -17,6 +20,8 @@ const state = {
   recorder: createRecorder(),
   recording: false,
   typingTimer: null,
+  replyTo: null,
+  keyboard: null,
 };
 
 const els = {
@@ -247,6 +252,7 @@ async function onIncoming(message) {
 
 async function openChat(chatId) {
   state.activeId = chatId;
+  clearReply();
   els.shell.classList.add('chat-open');
   els.empty.classList.add('hidden');
   els.active.classList.remove('hidden');
@@ -312,6 +318,22 @@ function renderMessages(scroll) {
     const mine = message.senderId === state.me.id;
     bubble.className = `bubble ${mine ? 'out' : 'in'}`;
     bubble.dataset.id = String(message.id);
+    if (message.forwarded && !message.deletedForAll) {
+      const forwarded = document.createElement('div');
+      forwarded.className = 'forwarded';
+      forwarded.textContent = 'Encaminhada';
+      bubble.appendChild(forwarded);
+    }
+    if (message.replyTo && !message.deletedForAll) {
+      const quote = document.createElement('div');
+      quote.className = 'quote';
+      const who = document.createElement('strong');
+      who.textContent = message.replyTo.senderName;
+      const snippet = document.createElement('span');
+      snippet.textContent = message.replyTo.preview || '';
+      quote.append(who, snippet);
+      bubble.appendChild(quote);
+    }
     if (!mine && chat && chat.type === 'group' && message.sender) {
       const sender = document.createElement('div');
       sender.className = 'sender';
@@ -364,6 +386,16 @@ function renderMessages(scroll) {
       if (event.target.closest('button, input, img, .single-view-card')) return;
       openMessageMenu(event, message);
     });
+    let swipeX = null;
+    bubble.addEventListener('touchstart', (event) => {
+      swipeX = event.changedTouches[0].clientX;
+    }, { passive: true });
+    bubble.addEventListener('touchend', (event) => {
+      if (swipeX == null || message.deletedForAll) return;
+      const dx = event.changedTouches[0].clientX - swipeX;
+      swipeX = null;
+      if (dx > 56) setReply(message);
+    }, { passive: true });
     els.messages.appendChild(bubble);
   });
   if (scroll) els.messages.scrollTop = els.messages.scrollHeight;
@@ -444,6 +476,12 @@ function openMessageMenu(event, message) {
     });
     menu.appendChild(btn);
   };
+  if (!message.deletedForAll) {
+    add('Responder', () => setReply(message));
+  }
+  if (!message.deletedForAll && message.type !== 'single_view_photo') {
+    add('Encaminhar', () => openForward(message));
+  }
   if (message.type === 'text' && message.content && !message.deletedForAll) {
     add('Copiar texto', async () => {
       await navigator.clipboard.writeText(message.content);
@@ -480,10 +518,90 @@ async function deleteMessage(message, scope) {
   }
 }
 
+function setReply(message) {
+  state.replyTo = message;
+  renderReplyBar();
+  els.text.focus();
+}
+
+function clearReply() {
+  state.replyTo = null;
+  renderReplyBar();
+}
+
+function renderReplyBar() {
+  const bar = document.getElementById('reply-bar');
+  if (!bar) return;
+  bar.replaceChildren();
+  if (!state.replyTo) {
+    bar.classList.add('hidden');
+    return;
+  }
+  bar.classList.remove('hidden');
+  const text = document.createElement('div');
+  const who = document.createElement('strong');
+  who.textContent = state.replyTo.sender ? state.replyTo.sender.displayName : 'Mensagem';
+  const snippet = document.createElement('div');
+  snippet.textContent = state.replyTo.type === 'text'
+    ? (state.replyTo.content || '')
+    : state.replyTo.type === 'audio'
+      ? 'Áudio'
+      : state.replyTo.type === 'single_view_photo'
+        ? 'Foto de visualização única'
+        : 'Foto';
+  text.append(who, snippet);
+  const close = document.createElement('button');
+  close.type = 'button';
+  close.className = 'ghost';
+  close.textContent = 'Cancelar';
+  close.addEventListener('click', clearReply);
+  bar.append(text, close);
+}
+
+async function openForward(message) {
+  const data = await api('/api/chats');
+  openSheet('Encaminhar para', (sheet, close) => {
+    const selected = new Set();
+    data.chats.forEach((chat) => {
+      const row = document.createElement('label');
+      row.className = 'user-pick';
+      const box = document.createElement('input');
+      box.type = 'checkbox';
+      box.addEventListener('change', () => {
+        if (box.checked) selected.add(chat.id);
+        else selected.delete(chat.id);
+      });
+      const label = document.createElement('span');
+      label.textContent = chat.title;
+      row.append(box, label);
+      sheet.appendChild(row);
+    });
+    const send = document.createElement('button');
+    send.className = 'solid';
+    send.type = 'button';
+    send.textContent = 'Encaminhar';
+    send.addEventListener('click', async () => {
+      send.disabled = true;
+      try {
+        await api(`/api/messages/${message.id}/forward`, { method: 'POST', json: { chatIds: [...selected] } });
+        close();
+        toast('Mensagem encaminhada.');
+        await refreshChats();
+      } catch (err) {
+        toast(err.message, 'error');
+        send.disabled = false;
+      }
+    });
+    sheet.appendChild(send);
+  });
+}
+
 async function sendText() {
   const content = els.text.value.trim();
   if (!content || !state.activeId) return;
+  const replyToId = state.replyTo ? state.replyTo.id : null;
   els.text.value = '';
+  clearReply();
   const temp = {
     id: `tmp-${Date.now()}`,
     chatId: state.activeId,
@@ -497,7 +615,7 @@ async function sendText() {
   };
   state.messages.push(temp);
   renderMessages(true);
-  state.socket.emit('message:send', { chatId: state.activeId, content }, (result) => {
+  state.socket.emit('message:send', { chatId: state.activeId, content, replyToId }, (result) => {
     state.messages = state.messages.filter((item) => item.id !== temp.id);
     if (!result || result.error) {
       toast((result && result.error) || 'Falha ao enviar.', 'error');
@@ -884,7 +1002,36 @@ async function openProfile() {
       setToken(null);
       location.replace('/');
     });
-    sheet.append(avatar, file, fileLabel, userLine, stats, name, saveName, current, next, savePass, lockTitle, lockPass, lockCode, lockConfirm, saveLock, removeLock, sound, desktop, theme, logout);
+    const notifyBtn = document.createElement('button');
+    notifyBtn.className = 'solid';
+    notifyBtn.type = 'button';
+    notifyBtn.textContent = 'Ativar notificações';
+    notifyBtn.addEventListener('click', async () => {
+      const result = await enableNativeNotifications();
+      toast(result.ok ? 'Notificações ativadas.' : result.reason, result.ok ? 'ok' : 'error');
+    });
+    const install = document.createElement('button');
+    install.className = 'install-btn';
+    install.type = 'button';
+    const installLogo = document.createElement('img');
+    installLogo.src = '/assets/icon-192.png';
+    installLogo.alt = '';
+    const installText = document.createElement('span');
+    installText.textContent = 'Adicionar à tela de início';
+    install.append(installLogo, installText);
+    install.addEventListener('click', async () => {
+      const outcome = await addToHomeScreen();
+      if (outcome === 'ios') {
+        toast('No Safari, toque em Compartilhar e depois em Adicionar à Tela de Início.');
+      } else if (outcome === 'already') {
+        toast('O app já está na tela de início.');
+      } else if (outcome === 'manual') {
+        toast('No menu do navegador, escolha instalar o app ou adicionar à tela inicial.');
+      } else if (outcome === 'accepted') {
+        toast('App adicionado.');
+      }
+    });
+    sheet.append(avatar, file, fileLabel, userLine, stats, name, saveName, current, next, savePass, lockTitle, lockPass, lockCode, lockConfirm, saveLock, removeLock, sound, desktop, theme, notifyBtn, install, logout);
   });
 }
 
@@ -927,7 +1074,9 @@ function openImageComposer(file) {
       body.append('kind', 'image');
       body.append('singleView', box.checked ? '1' : '0');
       try {
+        if (state.replyTo) body.append('replyToId', String(state.replyTo.id));
         await api(`/api/messages/chat/${state.activeId}/media`, { method: 'POST', body });
+        clearReply();
         close();
       } catch (err) {
         toast(err.message, 'error');
@@ -962,7 +1111,9 @@ async function toggleRecord() {
     body.append('file', recorded.blob, `audio.${ext}`);
     body.append('kind', 'audio');
     body.append('durationMs', String(recorded.durationMs));
+    if (state.replyTo) body.append('replyToId', String(state.replyTo.id));
     await api(`/api/messages/chat/${state.activeId}/media`, { method: 'POST', body });
+    clearReply();
   } catch (err) {
     state.recording = false;
     mic.style.background = '';
@@ -1019,6 +1170,19 @@ document.getElementById('file-image').addEventListener('change', (event) => {
 document.getElementById('btn-mic').addEventListener('click', () => {
   if (!state.activeId) return;
   toggleRecord();
+});
+state.keyboard = createKeyboard(els.text, sendText);
+document.getElementById('active-chat').appendChild(state.keyboard.root);
+if (window.matchMedia('(pointer: coarse)').matches) {
+  els.text.readOnly = true;
+  els.text.inputMode = 'none';
+}
+document.getElementById('btn-keyboard').addEventListener('click', () => {
+  if (state.keyboard.isOpen()) state.keyboard.close();
+  else state.keyboard.open();
+});
+els.text.addEventListener('focus', () => {
+  if (window.matchMedia('(pointer: coarse)').matches) state.keyboard.open();
 });
 document.getElementById('btn-emoji').addEventListener('click', () => {
   const existing = document.querySelector('.emoji-pop');

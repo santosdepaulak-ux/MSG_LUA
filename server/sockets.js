@@ -3,6 +3,7 @@ const { getDb } = require('./db');
 const { nowIso } = require('./time');
 const chatService = require('./chat-service');
 const { scheduleBackup } = require('./backup');
+const { notifyOfflineMembers } = require('./push');
 
 const socketsByUser = new Map();
 
@@ -131,6 +132,7 @@ function attachSockets(io) {
           senderId: userId,
           type: 'text',
           content,
+          replyToId: payload && payload.replyToId,
         });
         scheduleBackup('mensagem');
         broadcastMessage(io, message);
@@ -195,6 +197,7 @@ function broadcastMessage(io, message) {
     }
   });
   io.to(`chat:${message.chat_id}`).emit('chat:updated', { chatId: message.chat_id });
+  notifyOfflineMembers(message).catch((err) => console.error('[push] notify', err));
 }
 
 module.exports = { attachSockets, broadcastMessage, isUserConnected };

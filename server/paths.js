@@ -5,6 +5,7 @@ const DATA_DIR = path.join(ROOT, 'data');
 const DB_PATH = path.join(DATA_DIR, 'app.db');
 const BACKUP_DIR = path.join(DATA_DIR, 'backups');
 const JWT_SECRET_PATH = path.join(DATA_DIR, '.jwt_secret');
+const VAPID_PATH = path.join(DATA_DIR, '.vapid.json');
 const UPLOADS_DIR = path.join(ROOT, 'uploads');
 const IMAGES_DIR = path.join(UPLOADS_DIR, 'images');
 const AUDIO_DIR = path.join(UPLOADS_DIR, 'audio');
@@ -20,6 +21,7 @@ module.exports = {
   DB_PATH,
   BACKUP_DIR,
   JWT_SECRET_PATH,
+  VAPID_PATH,
   UPLOADS_DIR,
   IMAGES_DIR,
   AUDIO_DIR,
