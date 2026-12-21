@@ -8,6 +8,7 @@ import {
 import { createRecorder, renderAudioPlayer } from './audio.js';
 import { ensureAppOpen, lockApp } from './gate.js';
 import { forgetAccount, rememberAccount } from './accounts.js';
+import { noteMessageMoment } from './moments.js';
 
 const state = {
   me: null,
@@ -228,6 +229,7 @@ function updateReceipt(payload, kind) {
 
 async function onIncoming(message) {
   const mine = message.senderId === state.me.id;
+  if (!mine) noteMessageMoment(message);
   if (message.chatId === state.activeId) {
     if (!state.messages.some((item) => item.id === message.id)) state.messages.push(message);
     renderMessages(true);
@@ -644,6 +646,7 @@ async function sendText() {
   };
   state.messages.push(temp);
   renderMessages(true);
+  noteMessageMoment(temp);
   state.socket.emit('message:send', { chatId: state.activeId, content, replyToId }, (result) => {
     state.messages = state.messages.filter((item) => item.id !== temp.id);
     if (!result || result.error) {

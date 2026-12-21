@@ -15,6 +15,7 @@ const messageRoutes = require('./routes/messages.routes');
 const uploadRoutes = require('./routes/uploads.routes');
 const adminRoutes = require('./routes/admin.routes');
 const stickerRoutes = require('./routes/stickers.routes');
+const spotifyRoutes = require('./routes/spotify.routes');
 
 const app = express();
 const server = http.createServer(app);
@@ -65,6 +66,7 @@ app.use('/api/auth', authRoutes);
 app.use('/api/chats', chatRoutes);
 app.use('/api/messages', messageRoutes);
 app.use('/api/stickers', stickerRoutes);
+app.use('/api/spotify', spotifyRoutes);
 app.use('/api', uploadRoutes);
 app.use('/admin/api', adminRoutes);
 
