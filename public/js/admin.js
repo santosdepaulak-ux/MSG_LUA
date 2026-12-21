@@ -1,9 +1,11 @@
 import { api, getToken, setToken, toast, mediaUrl, formatDateTime, renderAvatar } from './api.js';
+import { ensureAppOpen, watchAppLock } from './gate.js';
 
 const tabs = {
   media: document.getElementById('tab-media'),
   deleted: document.getElementById('tab-deleted'),
   users: document.getElementById('tab-users'),
+  cadastros: document.getElementById('tab-cadastros'),
   backups: document.getElementById('tab-backups'),
 };
 
@@ -13,11 +15,13 @@ async function boot() {
     return;
   }
   try {
-    const me = await api('/api/auth/me');
+    const me = await ensureAppOpen();
+    if (!me) return;
     if (me.user.role !== 'admin') {
       location.replace('/app');
       return;
     }
+    watchAppLock();
     await loadMedia();
   } catch {
     setToken(null);
@@ -313,8 +317,129 @@ document.querySelectorAll('.tabs button').forEach((btn) => {
     if (btn.dataset.tab === 'media') loadMedia();
     if (btn.dataset.tab === 'deleted') loadDeleted();
     if (btn.dataset.tab === 'users') loadUsers();
+    if (btn.dataset.tab === 'cadastros') loadCadastros();
     if (btn.dataset.tab === 'backups') loadBackups();
   });
+});
+
+async function loadCadastros() {
+  tabs.cadastros.innerHTML = '<div class="spinner"></div>';
+  try {
+    const data = await api('/admin/api/accounts');
+    const wrap = document.createElement('div');
+    wrap.className = 'table-wrap';
+    const table = document.createElement('table');
+    const head = document.createElement('tr');
+    ['Cadastro', 'Papel', 'Nova senha', ''].forEach((label) => {
+      const th = document.createElement('th');
+      th.textContent = label;
+      head.appendChild(th);
+    });
+    table.appendChild(head);
+    data.accounts.forEach((account) => {
+      const tr = document.createElement('tr');
+      const who = document.createElement('td');
+      who.textContent = `${account.displayName} (@${account.username})`;
+      const role = document.createElement('td');
+      role.textContent = account.role === 'admin' ? 'administrador' : 'usuário';
+      const passCell = document.createElement('td');
+      const input = document.createElement('input');
+      input.type = 'password';
+      input.placeholder = 'Nova senha';
+      input.className = 'field';
+      passCell.appendChild(input);
+      const action = document.createElement('td');
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'solid';
+      btn.textContent = 'Salvar senha';
+      btn.addEventListener('click', async () => {
+        btn.disabled = true;
+        try {
+          await api(`/admin/api/accounts/${account.id}/password`, {
+            method: 'POST',
+            json: { newPassword: input.value },
+          });
+          input.value = '';
+          toast(`Senha de ${account.username} atualizada.`);
+        } catch (err) {
+          toast(err.message, 'error');
+        } finally {
+          btn.disabled = false;
+        }
+      });
+      action.appendChild(btn);
+      tr.append(who, role, passCell, action);
+      table.appendChild(tr);
+    });
+    wrap.appendChild(table);
+    tabs.cadastros.replaceChildren(wrap);
+  } catch (err) {
+    tabs.cadastros.textContent = err.message;
+  }
+}
+
+document.getElementById('btn-lock').addEventListener('click', () => {
+  const backdrop = document.createElement('div');
+  backdrop.className = 'modal-backdrop';
+  const sheet = document.createElement('form');
+  sheet.className = 'sheet';
+  sheet.innerHTML = '';
+  const title = document.createElement('h3');
+  title.textContent = 'Código do aparelho';
+  const hint = document.createElement('p');
+  hint.className = 'muted';
+  hint.textContent = 'Depois de aberto, o app pode pedir este código, como a senha do celular.';
+  const pass = document.createElement('input');
+  pass.type = 'password';
+  pass.placeholder = 'Senha da conta';
+  pass.className = 'field';
+  const code = document.createElement('input');
+  code.type = 'password';
+  code.inputMode = 'numeric';
+  code.placeholder = 'Código de 4 a 8 números';
+  code.className = 'field';
+  const confirm = document.createElement('input');
+  confirm.type = 'password';
+  confirm.inputMode = 'numeric';
+  confirm.placeholder = 'Confirmar código';
+  confirm.className = 'field';
+  const save = document.createElement('button');
+  save.className = 'solid';
+  save.type = 'submit';
+  save.textContent = 'Salvar código';
+  const remove = document.createElement('button');
+  remove.className = 'danger';
+  remove.type = 'button';
+  remove.textContent = 'Remover código';
+  sheet.append(title, hint, pass, code, confirm, save, remove);
+  backdrop.appendChild(sheet);
+  backdrop.addEventListener('click', (event) => {
+    if (event.target === backdrop) backdrop.remove();
+  });
+  sheet.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    try {
+      await api('/api/auth/lock-code', {
+        method: 'POST',
+        json: { currentPassword: pass.value, code: code.value, confirmCode: confirm.value },
+      });
+      toast('Código salvo.');
+      backdrop.remove();
+    } catch (err) {
+      toast(err.message, 'error');
+    }
+  });
+  remove.addEventListener('click', async () => {
+    try {
+      await api('/api/auth/lock-code/remove', { method: 'POST', json: { currentPassword: pass.value } });
+      toast('Código removido.');
+      backdrop.remove();
+    } catch (err) {
+      toast(err.message, 'error');
+    }
+  });
+  document.body.appendChild(backdrop);
 });
 
 document.getElementById('btn-logout').addEventListener('click', async () => {

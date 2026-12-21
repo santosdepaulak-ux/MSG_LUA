@@ -4,6 +4,7 @@ import {
 import { connectSocket } from './socket.js';
 import { ensureNotificationPermission, notifyMessage, playNotifySound } from './notifications.js';
 import { createRecorder, renderAudioPlayer } from './audio.js';
+import { ensureAppOpen, watchAppLock } from './gate.js';
 
 const state = {
   me: null,
@@ -43,7 +44,8 @@ async function boot() {
     return;
   }
   try {
-    const me = await api('/api/auth/me');
+    const me = await ensureAppOpen();
+    if (!me) return;
     if (me.user.role === 'admin') {
       location.replace('/admin');
       return;
@@ -54,6 +56,7 @@ async function boot() {
     renderMe();
     await refreshChats();
     connect();
+    watchAppLock();
     await ensureNotificationPermission();
     const wanted = Number(new URLSearchParams(location.search).get('chat'));
     if (wanted) openChat(wanted);
@@ -825,6 +828,53 @@ async function openProfile() {
       state.settings = data.settings;
       applyTheme(state.settings.theme);
     });
+    const lockTitle = document.createElement('p');
+    lockTitle.textContent = state.me.lockEnabled
+      ? 'Código do aparelho ativo. Ele é pedido sempre que o app é aberto.'
+      : 'Crie um código para ninguém abrir o app se pegar seu celular.';
+    const lockPass = document.createElement('input');
+    lockPass.className = 'field';
+    lockPass.type = 'password';
+    lockPass.placeholder = 'Senha da conta';
+    const lockCode = document.createElement('input');
+    lockCode.className = 'field';
+    lockCode.type = 'password';
+    lockCode.inputMode = 'numeric';
+    lockCode.placeholder = 'Código de 4 a 8 números';
+    const lockConfirm = document.createElement('input');
+    lockConfirm.className = 'field';
+    lockConfirm.type = 'password';
+    lockConfirm.inputMode = 'numeric';
+    lockConfirm.placeholder = 'Confirmar código';
+    const saveLock = document.createElement('button');
+    saveLock.className = 'solid';
+    saveLock.type = 'button';
+    saveLock.textContent = state.me.lockEnabled ? 'Trocar código' : 'Criar código';
+    saveLock.addEventListener('click', async () => {
+      try {
+        await api('/api/auth/lock-code', {
+          method: 'POST',
+          json: { currentPassword: lockPass.value, code: lockCode.value, confirmCode: lockConfirm.value },
+        });
+        state.me.lockEnabled = true;
+        toast('Código salvo.');
+      } catch (err) {
+        toast(err.message, 'error');
+      }
+    });
+    const removeLock = document.createElement('button');
+    removeLock.className = 'ghost';
+    removeLock.type = 'button';
+    removeLock.textContent = 'Remover código';
+    removeLock.addEventListener('click', async () => {
+      try {
+        await api('/api/auth/lock-code/remove', { method: 'POST', json: { currentPassword: lockPass.value } });
+        state.me.lockEnabled = false;
+        toast('Código removido.');
+      } catch (err) {
+        toast(err.message, 'error');
+      }
+    });
     const logout = document.createElement('button');
     logout.className = 'ghost';
     logout.type = 'button';
@@ -834,7 +884,7 @@ async function openProfile() {
       setToken(null);
       location.replace('/');
     });
-    sheet.append(avatar, file, fileLabel, userLine, stats, name, saveName, current, next, savePass, sound, desktop, theme, logout);
+    sheet.append(avatar, file, fileLabel, userLine, stats, name, saveName, current, next, savePass, lockTitle, lockPass, lockCode, lockConfirm, saveLock, removeLock, sound, desktop, theme, logout);
   });
 }
 

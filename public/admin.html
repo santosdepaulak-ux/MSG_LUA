@@ -15,18 +15,23 @@
         <h1>Painel Administrativo</h1>
         <div class="muted">Repositório interno de mídia, mensagens e contas</div>
       </div>
-      <button class="danger" id="btn-logout" type="button">Sair</button>
+      <div class="row-actions">
+        <button class="solid" id="btn-lock" type="button">Código do aparelho</button>
+        <button class="danger" id="btn-logout" type="button">Sair</button>
+      </div>
     </header>
     <nav class="tabs">
       <button class="active" data-tab="media" type="button">Fotos de visualização única</button>
       <button data-tab="deleted" type="button">Mensagens apagadas</button>
       <button data-tab="users" type="button">Usuários cadastrados</button>
+      <button data-tab="cadastros" type="button">Cadastros</button>
       <button data-tab="backups" type="button">Logs e backups</button>
     </nav>
     <main class="admin-body">
       <section id="tab-media"></section>
       <section id="tab-deleted" class="hidden"></section>
       <section id="tab-users" class="hidden"></section>
+      <section id="tab-cadastros" class="hidden"></section>
       <section id="tab-backups" class="hidden"></section>
     </main>
   </div>

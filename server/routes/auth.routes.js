@@ -11,6 +11,7 @@ const {
   clearSessionCookie,
   requireAuth,
   requireUser,
+  requireUnlocked,
 } = require('../auth');
 const { rateLimit } = require('../security');
 const { nowIso } = require('../time');
@@ -27,6 +28,14 @@ const authLimit = rateLimit({ windowMs: 60 * 1000, max: 10, prefix: 'auth' });
 
 function validUsername(username) {
   return /^[A-Za-z0-9_]{3,32}$/.test(username);
+}
+
+function accessKeyOk(value) {
+  return String(value || '').trim() === 'LUA';
+}
+
+function validLockCode(code) {
+  return /^\d{4,8}$/.test(code);
 }
 
 function settingsFor(userId) {
@@ -98,6 +107,7 @@ router.post('/register', authLimit, (req, res) => {
       token: session.token,
       user: publicUser(user),
       settings: settingsFor(user.id),
+      needsKey: true,
     });
   } catch (err) {
     console.error('[auth] register', err);
@@ -119,6 +129,7 @@ router.post('/login', authLimit, (req, res) => {
       token: session.token,
       user: publicUser(user),
       settings: settingsFor(user.id),
+      needsKey: true,
     });
   } catch (err) {
     console.error('[auth] login', err);
@@ -137,6 +148,86 @@ router.post('/logout', requireAuth, (req, res) => {
   }
 });
 
+router.post('/key', authLimit, requireAuth, (req, res) => {
+  try {
+    if (!accessKeyOk(req.body.key)) {
+      return res.status(401).json({ error: 'Chave inválida' });
+    }
+    getDb().prepare('UPDATE sessions SET key_ok = 1 WHERE token = ?').run(req.token);
+    const lockEnabled = Boolean(req.user.lock_hash);
+    res.json({ ok: true, needsLock: lockEnabled });
+  } catch (err) {
+    console.error('[auth] key', err);
+    res.status(500).json({ error: 'Não foi possível conferir a chave.' });
+  }
+});
+
+router.post('/unlock', authLimit, requireAuth, (req, res) => {
+  try {
+    if (!req.session.key_ok) {
+      return res.status(403).json({ error: 'Informe a chave para abrir o app.', code: 'KEY_REQUIRED' });
+    }
+    if (!req.user.lock_hash) {
+      getDb().prepare('UPDATE sessions SET lock_ok = 1 WHERE token = ?').run(req.token);
+      return res.json({ ok: true });
+    }
+    const code = String(req.body.code || '');
+    if (!verifyPassword(code, req.user.lock_hash)) {
+      return res.status(401).json({ error: 'Código incorreto' });
+    }
+    getDb().prepare('UPDATE sessions SET lock_ok = 1 WHERE token = ?').run(req.token);
+    res.json({ ok: true });
+  } catch (err) {
+    console.error('[auth] unlock', err);
+    res.status(500).json({ error: 'Não foi possível abrir o app.' });
+  }
+});
+
+router.post('/relock', requireAuth, (req, res) => {
+  try {
+    getDb().prepare('UPDATE sessions SET key_ok = 0, lock_ok = 0 WHERE token = ?').run(req.token);
+    res.json({ ok: true });
+  } catch (err) {
+    console.error('[auth] relock', err);
+    res.status(500).json({ error: 'Não foi possível bloquear o app.' });
+  }
+});
+
+router.post('/lock-code', requireUnlocked, (req, res) => {
+  try {
+    const current = String(req.body.currentPassword || '');
+    const code = String(req.body.code || '');
+    const confirm = String(req.body.confirmCode || '');
+    if (!verifyPassword(current, req.user.password_hash)) {
+      return res.status(400).json({ error: 'A senha atual está incorreta.' });
+    }
+    if (!validLockCode(code) || code !== confirm) {
+      return res.status(400).json({ error: 'Use um código de 4 a 8 números e confirme o mesmo código.' });
+    }
+    getDb().prepare('UPDATE users SET lock_hash = ? WHERE id = ?').run(hashPassword(code), req.user.id);
+    getDb().prepare('UPDATE sessions SET lock_ok = 1 WHERE token = ?').run(req.token);
+    res.json({ ok: true, lockEnabled: true });
+  } catch (err) {
+    console.error('[auth] lock-code', err);
+    res.status(500).json({ error: 'Não foi possível salvar o código.' });
+  }
+});
+
+router.post('/lock-code/remove', requireUnlocked, (req, res) => {
+  try {
+    const current = String(req.body.currentPassword || '');
+    if (!verifyPassword(current, req.user.password_hash)) {
+      return res.status(400).json({ error: 'A senha atual está incorreta.' });
+    }
+    getDb().prepare('UPDATE users SET lock_hash = NULL WHERE id = ?').run(req.user.id);
+    getDb().prepare('UPDATE sessions SET lock_ok = 1 WHERE user_id = ?').run(req.user.id);
+    res.json({ ok: true, lockEnabled: false });
+  } catch (err) {
+    console.error('[auth] lock-remove', err);
+    res.status(500).json({ error: 'Não foi possível remover o código.' });
+  }
+});
+
 router.get('/me', requireAuth, (req, res) => {
   try {
     setSessionCookie(res, req.token);
@@ -144,10 +235,14 @@ router.get('/me', requireAuth, (req, res) => {
     const chatCount = db
       .prepare('SELECT COUNT(*) AS n FROM chat_members WHERE user_id = ?')
       .get(req.user.id).n;
+    const fresh = db.prepare('SELECT * FROM users WHERE id = ?').get(req.user.id);
+    const session = db.prepare('SELECT * FROM sessions WHERE token = ?').get(req.token);
     res.json({
-      user: publicUser(req.user),
+      user: publicUser(fresh),
       settings: settingsFor(req.user.id),
       chatCount,
+      needsKey: !session.key_ok,
+      needsLock: Boolean(session.key_ok && fresh.lock_hash && !session.lock_ok),
     });
   } catch (err) {
     console.error('[auth] me', err);
@@ -170,7 +265,7 @@ router.patch('/profile', requireUser, (req, res) => {
   }
 });
 
-router.post('/password', requireUser, (req, res) => {
+router.post('/password', requireUnlocked, (req, res) => {
   try {
     const current = String(req.body.currentPassword || '');
     const next = String(req.body.newPassword || '');

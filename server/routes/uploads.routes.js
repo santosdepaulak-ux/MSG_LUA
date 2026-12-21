@@ -1,6 +1,6 @@
 const fs = require('fs');
 const express = require('express');
-const { requireAuth, requireUser } = require('../auth');
+const { requireUnlocked, requireUser } = require('../auth');
 const chatService = require('../chat-service');
 const { getDb } = require('../db');
 const { resolveUpload, resolveSingleView, contentTypeFor } = require('../media');
@@ -17,7 +17,7 @@ function sendFile(res, filePath, mime, downloadName) {
   fs.createReadStream(filePath).pipe(res);
 }
 
-router.get('/media/:kind/:filename', requireAuth, (req, res) => {
+router.get('/media/:kind/:filename', requireUnlocked, (req, res) => {
   try {
     const kind = req.params.kind;
     const filename = req.params.filename;

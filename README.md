@@ -40,7 +40,11 @@ Administrador criado automaticamente:
 
 O administrador entra direto no painel `/admin`. Ele não aparece nos contatos e não usa o chat.
 
-Para criar uma conta comum, use **Criar conta** e a chave de registro `LUA`.
+A senha da conta e a chave são coisas separadas. Depois do usuário e da senha, o app pede a chave `LUA`. Só então a conversa ou o painel abre.
+
+Para criar uma conta comum, use **Criar conta**, escolha a própria senha e informe a chave de registro `LUA`.
+
+No perfil, cada pessoa pode criar um código numérico de bloqueio. Com o código ativo, abrir o app de novo pede esse código, como a senha do celular.
 
 ## Como usar
 
@@ -59,6 +63,7 @@ Entre com `admin` / `admin`.
 - Fotos de visualização única, com quem enviou, destinatários e status de abertura
 - Mensagens apagadas, com busca por remetente, texto e data
 - Usuários comuns, com bloqueio e desbloqueio de login
+- Cadastros, onde o administrador troca a senha de qualquer conta, inclusive a própria
 - Backups recentes em `data/backups/`, com restauração mediante confirmação
 
 O sistema mantém no máximo os 20 backups mais recentes.
@@ -66,8 +71,8 @@ O sistema mantém no máximo os 20 backups mais recentes.
 ## Checklist de teste
 
 1. `npm install` e `npm start` sobem o app em `http://localhost:3000`. A primeira execução cria o banco, as pastas e o usuário `admin`.
-2. O cadastro só conclui com a chave `LUA`. Senha errada mostra “Usuário ou senha inválidos”. Atualizar a página mantém a sessão.
-3. `admin` / `admin` abre `/admin`. O admin não aparece na lista de contatos e não tem chat.
+2. O cadastro só conclui com a chave `LUA`. Senha errada mostra “Usuário ou senha inválidos”. Depois da senha, a chave `LUA` é pedida de novo para abrir o app. A sessão continua após atualizar a página, e a chave volta a ser pedida.
+3. `admin` / `admin` abre `/admin` depois da chave. O admin não aparece na lista de contatos e não tem chat. Na aba Cadastros ele troca senhas.
 4. Duas contas trocam texto, imagem e áudio em tempo real, com tiques e presença.
 5. “Apagar para todos” troca a bolha por “Mensagem apagada” nos dois lados, e o original aparece no painel. “Apagar para mim” esconde só para quem apagou.
 6. Foto de visualização única abre uma vez por destinatário, some depois, fica em `viz_unic/` e aparece no repositório admin com quem enviou.

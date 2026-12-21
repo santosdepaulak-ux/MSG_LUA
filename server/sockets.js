@@ -39,6 +39,9 @@ function attachSockets(io) {
       if (!loaded || loaded.user.role !== 'user') {
         return next(new Error('unauthorized'));
       }
+      if (!loaded.session.key_ok || (loaded.user.lock_hash && !loaded.session.lock_ok)) {
+        return next(new Error('locked'));
+      }
       socket.user = loaded.user;
       next();
     } catch (err) {

@@ -64,6 +64,7 @@ function applySchema(database) {
       online INTEGER NOT NULL DEFAULT 0,
       last_seen_at TEXT,
       blocked INTEGER NOT NULL DEFAULT 0,
+      lock_hash TEXT,
       created_at TEXT NOT NULL
     );
 
@@ -72,6 +73,8 @@ function applySchema(database) {
       user_id INTEGER NOT NULL,
       created_at TEXT NOT NULL,
       expires_at TEXT NOT NULL,
+      key_ok INTEGER NOT NULL DEFAULT 0,
+      lock_ok INTEGER NOT NULL DEFAULT 0,
       FOREIGN KEY (user_id) REFERENCES users(id)
     );
 
@@ -173,6 +176,16 @@ function applySchema(database) {
   const userCols = database.prepare('PRAGMA table_info(users)').all().map((c) => c.name);
   if (!userCols.includes('blocked')) {
     database.exec('ALTER TABLE users ADD COLUMN blocked INTEGER NOT NULL DEFAULT 0');
+  }
+  if (!userCols.includes('lock_hash')) {
+    database.exec('ALTER TABLE users ADD COLUMN lock_hash TEXT');
+  }
+  const sessionCols = database.prepare('PRAGMA table_info(sessions)').all().map((c) => c.name);
+  if (!sessionCols.includes('key_ok')) {
+    database.exec('ALTER TABLE sessions ADD COLUMN key_ok INTEGER NOT NULL DEFAULT 0');
+  }
+  if (!sessionCols.includes('lock_ok')) {
+    database.exec('ALTER TABLE sessions ADD COLUMN lock_ok INTEGER NOT NULL DEFAULT 0');
   }
   const chatCols = database.prepare('PRAGMA table_info(chats)').all().map((c) => c.name);
   if (!chatCols.includes('direct_key')) {

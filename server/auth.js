@@ -33,7 +33,7 @@ function createSession(user) {
   const created = nowIso();
   const expires = sessionExpiry();
   db.prepare(
-    'INSERT INTO sessions (token, user_id, created_at, expires_at) VALUES (?, ?, ?, ?)'
+    'INSERT INTO sessions (token, user_id, created_at, expires_at, key_ok, lock_ok) VALUES (?, ?, ?, ?, 0, 0)'
   ).run(token, user.id, created, expires);
   return { token, expiresAt: expires };
 }
@@ -84,6 +84,7 @@ function publicUser(user) {
     lastSeenAt: user.last_seen_at,
     createdAt: user.created_at,
     blocked: Boolean(user.blocked),
+    lockEnabled: Boolean(user.lock_hash),
   };
 }
 
@@ -111,11 +112,30 @@ function requireAuth(req, res, next) {
   }
   req.user = loaded.user;
   req.token = loaded.token;
+  req.session = loaded.session;
   next();
 }
 
-function requireUser(req, res, next) {
+function sessionUnlocked(req) {
+  if (!req.session || !req.session.key_ok) return false;
+  if (req.user.lock_hash && !req.session.lock_ok) return false;
+  return true;
+}
+
+function requireUnlocked(req, res, next) {
   requireAuth(req, res, () => {
+    if (!req.session.key_ok) {
+      return res.status(403).json({ error: 'Informe a chave para abrir o app.', code: 'KEY_REQUIRED' });
+    }
+    if (req.user.lock_hash && !req.session.lock_ok) {
+      return res.status(403).json({ error: 'Digite o código de bloqueio.', code: 'LOCK_REQUIRED' });
+    }
+    next();
+  });
+}
+
+function requireUser(req, res, next) {
+  requireUnlocked(req, res, () => {
     if (req.user.role !== 'user') {
       if (wantsJson(req)) return res.status(403).json({ error: 'Administrador não usa o chat.' });
       return res.redirect('/admin');
@@ -125,7 +145,7 @@ function requireUser(req, res, next) {
 }
 
 function requireAdmin(req, res, next) {
-  requireAuth(req, res, () => {
+  requireUnlocked(req, res, () => {
     if (req.user.role !== 'admin') {
       if (wantsJson(req)) return res.status(403).json({ error: 'Acesso restrito ao administrador.' });
       return res.redirect('/');
@@ -175,5 +195,7 @@ module.exports = {
   requireAuth,
   requireUser,
   requireAdmin,
+  requireUnlocked,
+  sessionUnlocked,
   parseCookies,
 };

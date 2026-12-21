@@ -209,6 +209,48 @@ router.get('/users', (req, res) => {
   }
 });
 
+router.get('/accounts', (req, res) => {
+  try {
+    const rows = getDb()
+      .prepare(
+        `SELECT id, username, display_name, avatar_path, role, online, last_seen_at, created_at, blocked, lock_hash
+         FROM users
+         ORDER BY role DESC, username COLLATE NOCASE`
+      )
+      .all();
+    res.json({
+      accounts: rows.map((row) => ({
+        ...publicUser(row),
+        lockEnabled: Boolean(row.lock_hash),
+      })),
+    });
+  } catch (err) {
+    console.error('[admin] accounts', err);
+    res.status(500).json({ error: 'Não foi possível carregar os cadastros.' });
+  }
+});
+
+router.post('/accounts/:id/password', (req, res) => {
+  try {
+    const id = Number(req.params.id);
+    const next = String(req.body.newPassword || '');
+    const user = getDb().prepare('SELECT * FROM users WHERE id = ?').get(id);
+    if (!user) return res.status(404).json({ error: 'Cadastro não encontrado.' });
+    if (next.length < 4 || next.length > 72) {
+      return res.status(400).json({ error: 'A nova senha deve ter entre 4 e 72 caracteres.' });
+    }
+    const { hashPassword } = require('../auth');
+    getDb().prepare('UPDATE users SET password_hash = ? WHERE id = ?').run(hashPassword(next), id);
+    if (id !== req.user.id) {
+      getDb().prepare('DELETE FROM sessions WHERE user_id = ?').run(id);
+    }
+    res.json({ ok: true });
+  } catch (err) {
+    console.error('[admin] account password', err);
+    res.status(500).json({ error: 'Não foi possível alterar a senha.' });
+  }
+});
+
 router.post('/users/:id/block', (req, res) => {
   try {
     const id = Number(req.params.id);
