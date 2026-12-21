@@ -1,5 +1,10 @@
 import { api, setToken, toast } from './api.js';
 
+function rememberSession(me) {
+  if (me && me.token) setToken(me.token);
+  return me;
+}
+
 function shell(title, hint) {
   const wrap = document.createElement('div');
   wrap.className = 'gate';
@@ -63,7 +68,7 @@ async function resolveStep(fields, inputs) {
 export async function ensureAppOpen() {
   let me;
   try {
-    me = await api('/api/auth/me');
+    me = rememberSession(await api('/api/auth/me'));
   } catch {
     setToken(null);
     location.replace('/');
@@ -73,13 +78,13 @@ export async function ensureAppOpen() {
     await ask('Chave de acesso', 'A senha da conta não abre o app sozinha. Informe a chave.', [
       { name: 'key', label: 'Chave', type: 'password' },
     ], 'Abrir');
-    me = await api('/api/auth/me');
+    me = rememberSession(await api('/api/auth/me'));
   }
   if (me.needsLock) {
     await ask('Código de bloqueio', 'Digite o código deste aparelho para continuar.', [
       { name: 'code', label: 'Código', type: 'password', inputMode: 'numeric' },
     ], 'Desbloquear');
-    me = await api('/api/auth/me');
+    me = rememberSession(await api('/api/auth/me'));
   }
   return me;
 }

@@ -54,7 +54,7 @@ No perfil, cada pessoa pode criar um código numérico de bloqueio. Com o códig
 4. Em uma foto, marque **Visualização única** antes de enviar. O destinatário abre uma vez; depois a imagem some do chat e permanece no painel admin.
 5. Toque em uma mensagem para responder, encaminhar, copiar ou apagar. No celular, deslize a mensagem para a direita para responder.
 6. No celular, o campo de mensagem usa o teclado do próprio aparelho, como o do iPhone. O texto continua visível enquanto você escreve. O botão de figurinhas envia as figurinhas do pacote Lua ou uma imagem que você adicionar.
-7. Nas configurações, ative as notificações do navegador e use Adicionar à tela de início.
+7. Nas configurações, ative as notificações do navegador e use Adicionar à tela de início. No iPhone, abra o app pelo ícone da tela de início: a sessão do Safari é recuperada e as conversas carregam. Se o ícone antigo continuar na tela, remova-o e adicione de novo para aparecer o panda.
 8. Use o sino no cabeçalho para silenciar a conversa. A preferência continua depois de reiniciar.
 9. No perfil, altere nome, foto, senha, som e tema.
 
@@ -84,7 +84,7 @@ O sistema mantém no máximo os 20 backups mais recentes.
 
 ## Celular, notificações e Railway
 
-Nas configurações, use **Ativar notificações** e **Adicionar à tela de início**. No iPhone, o Safari só entrega notificação do sistema depois que o app está na tela de início: toque em Compartilhar e em Adicionar à Tela de Início.
+Nas configurações, use **Ativar notificações** e **Adicionar à tela de início**. No iPhone, o Safari só entrega notificação do sistema depois que o app está na tela de início: toque em Compartilhar e em Adicionar à Tela de Início. O ícone é um panda branco pescando a lua. Depois desta atualização, remova o ícone antigo e adicione o app de novo. Se o app abrir e pedir a chave `LUA`, a sessão foi recuperada e as conversas entram em seguida.
 
 O Railway usa `npm start` e a porta da variável `PORT`. O disco do deploy é apagado a cada atualização. Para usuários, senhas, conversas e mídias continuarem salvos, crie um volume no serviço e monte-o em `/data`. O Railway informa esse caminho em `RAILWAY_VOLUME_MOUNT_PATH`, e o app grava o banco, os backups, as fotos e os áudios dentro do volume. Sem esse volume, o próximo deploy começa de novo só com o administrador.
 

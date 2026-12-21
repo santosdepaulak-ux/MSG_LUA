@@ -261,6 +261,7 @@ router.get('/me', requireAuth, (req, res) => {
       user: publicUser(fresh),
       settings: settingsFor(req.user.id),
       chatCount,
+      token: req.token,
       needsKey: !session.key_ok,
       needsLock: Boolean(session.key_ok && fresh.lock_hash && !session.lock_ok),
     });

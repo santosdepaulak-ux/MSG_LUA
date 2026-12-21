@@ -1,12 +1,24 @@
 const TOKEN_KEY = 'lua_token';
+let memoryToken = null;
 
 export function getToken() {
-  return localStorage.getItem(TOKEN_KEY);
+  if (memoryToken) return memoryToken;
+  try {
+    memoryToken = localStorage.getItem(TOKEN_KEY);
+  } catch {
+    memoryToken = null;
+  }
+  return memoryToken;
 }
 
 export function setToken(token) {
-  if (token) localStorage.setItem(TOKEN_KEY, token);
-  else localStorage.removeItem(TOKEN_KEY);
+  memoryToken = token || null;
+  try {
+    if (token) localStorage.setItem(TOKEN_KEY, token);
+    else localStorage.removeItem(TOKEN_KEY);
+  } catch {
+    // A tela de início do iPhone às vezes abre sem o armazenamento do Safari.
+  }
 }
 
 export function toast(message, kind = 'ok') {
@@ -17,6 +29,17 @@ export function toast(message, kind = 'ok') {
   el.textContent = message;
   stack.appendChild(el);
   setTimeout(() => el.remove(), 3200);
+}
+
+export async function restoreSession() {
+  try {
+    const me = await api('/api/auth/me');
+    if (me && me.token) setToken(me.token);
+    return Boolean(me && me.user);
+  } catch {
+    setToken(null);
+    return false;
+  }
 }
 
 export async function api(path, options = {}) {
@@ -35,6 +58,11 @@ export async function api(path, options = {}) {
   const type = res.headers.get('content-type') || '';
   const data = type.includes('application/json') ? await res.json() : null;
   if (!res.ok) {
+    const sessionGone = res.status === 401 && data && data.error === 'Sessão inválida ou expirada.';
+    if (sessionGone && token && !options.retried) {
+      setToken(null);
+      return api(path, { ...options, retried: true });
+    }
     const error = new Error((data && data.error) || 'Não foi possível concluir.');
     error.status = res.status;
     throw error;

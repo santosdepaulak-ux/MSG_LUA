@@ -1,4 +1,4 @@
-import { api, getToken, setToken, toast } from './api.js';
+import { api, setToken, toast } from './api.js';
 
 const loginForm = document.getElementById('login-form');
 const registerForm = document.getElementById('register-form');
@@ -12,9 +12,9 @@ function showRegister(on) {
 showRegister(location.pathname === '/registrar');
 
 async function resume() {
-  if (!getToken()) return;
   try {
     const me = await api('/api/auth/me');
+    if (me.token) setToken(me.token);
     location.replace(me.user.role === 'admin' ? '/admin' : '/app');
   } catch {
     setToken(null);

@@ -1,5 +1,5 @@
 import {
-  api, getToken, setToken, toast, mediaUrl, formatTime, renderAvatar, lastSeenLabel,
+  api, getToken, setToken, toast, mediaUrl, formatTime, renderAvatar, lastSeenLabel, restoreSession,
 } from './api.js';
 import { connectSocket } from './socket.js';
 import {
@@ -43,7 +43,7 @@ function activeChat() {
 }
 
 async function boot() {
-  if (!getToken()) {
+  if (!getToken() && !(await restoreSession())) {
     location.replace('/');
     return;
   }
@@ -65,8 +65,13 @@ async function boot() {
     const wanted = Number(new URLSearchParams(location.search).get('chat'));
     if (wanted) openChat(wanted);
   } catch (err) {
-    setToken(null);
-    location.replace('/');
+    if (err.status === 401) {
+      setToken(null);
+      location.replace('/');
+      return;
+    }
+    els.chatList.innerHTML = '<div class="loading-block">Não foi possível abrir as conversas. Toque para tentar de novo.</div>';
+    els.chatList.onclick = () => location.reload();
   }
 }
 

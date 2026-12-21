@@ -124,7 +124,7 @@
   padding: 24px;
   max-width: 360px;
 }
-.empty-chat img { width: 72px; margin: 0 auto 12px; }
+.empty-chat img { width: 72px; margin: 0 auto 12px; border-radius: 18px; }
 .messages {
   flex: 1;
   min-height: 0;

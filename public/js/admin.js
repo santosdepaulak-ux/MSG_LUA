@@ -1,4 +1,4 @@
-import { api, getToken, setToken, toast, mediaUrl, formatDateTime, renderAvatar } from './api.js';
+import { api, getToken, setToken, toast, mediaUrl, formatDateTime, renderAvatar, restoreSession } from './api.js';
 import { ensureAppOpen, watchAppLock } from './gate.js';
 
 const tabs = {
@@ -10,7 +10,7 @@ const tabs = {
 };
 
 async function boot() {
-  if (!getToken()) {
+  if (!getToken() && !(await restoreSession())) {
     location.replace('/');
     return;
   }

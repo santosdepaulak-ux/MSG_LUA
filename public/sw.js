@@ -25,11 +25,6 @@ self.addEventListener('push', (event) => {
   })());
 });
 
-self.addEventListener('fetch', (event) => {
-  if (event.request.method !== 'GET') return;
-  event.respondWith(fetch(event.request));
-});
-
 self.addEventListener('notificationclick', (event) => {
   event.notification.close();
   const chatId = event.notification.data && event.notification.data.chatId;
