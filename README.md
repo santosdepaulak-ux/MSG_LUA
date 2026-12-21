@@ -53,7 +53,7 @@ No perfil, cada pessoa pode criar um código numérico de bloqueio. Com o códig
 3. Os tiques mostram envio, entrega e leitura. O cabeçalho mostra online ou o último horário visto.
 4. Em uma foto, marque **Visualização única** antes de enviar. O destinatário abre uma vez; depois a imagem some do chat e permanece no painel admin.
 5. Toque em uma mensagem para responder, encaminhar, copiar ou apagar. No celular, deslize a mensagem para a direita para responder.
-6. O botão de teclado abre o teclado do próprio site, no formato de um teclado de celular, abaixo da conversa. O botão de figurinhas envia as figurinhas do pacote Lua ou uma imagem que você adicionar.
+6. No celular, o campo de mensagem usa o teclado do próprio aparelho, como o do iPhone. O texto continua visível enquanto você escreve. O botão de figurinhas envia as figurinhas do pacote Lua ou uma imagem que você adicionar.
 7. Nas configurações, ative as notificações do navegador e use Adicionar à tela de início.
 8. Use o sino no cabeçalho para silenciar a conversa. A preferência continua depois de reiniciar.
 9. No perfil, altere nome, foto, senha, som e tema.

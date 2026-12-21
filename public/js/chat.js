@@ -7,7 +7,6 @@ import {
 } from './notifications.js';
 import { createRecorder, renderAudioPlayer } from './audio.js';
 import { ensureAppOpen, watchAppLock } from './gate.js';
-import { createKeyboard } from './keyboard.js';
 
 const state = {
   me: null,
@@ -624,6 +623,7 @@ async function sendText() {
   if (!content || !state.activeId) return;
   const replyToId = state.replyTo ? state.replyTo.id : null;
   els.text.value = '';
+  resizeComposer();
   clearReply();
   const temp = {
     id: `tmp-${Date.now()}`,
@@ -1154,7 +1154,29 @@ els.text.addEventListener('keydown', (event) => {
     sendText();
   }
 });
+function fitVisibleArea() {
+  const viewport = window.visualViewport;
+  const height = viewport ? viewport.height : window.innerHeight;
+  document.documentElement.style.setProperty('--app-height', `${Math.round(height)}px`);
+  if (window.scrollY) window.scrollTo(0, 0);
+}
+
+function resizeComposer() {
+  els.text.style.height = 'auto';
+  const limit = window.matchMedia('(max-width: 480px)').matches ? 140 : 120;
+  els.text.style.height = `${Math.min(els.text.scrollHeight, limit)}px`;
+  els.text.scrollTop = els.text.scrollHeight;
+}
+
+fitVisibleArea();
+window.addEventListener('resize', fitVisibleArea);
+if (window.visualViewport) {
+  window.visualViewport.addEventListener('resize', fitVisibleArea);
+  window.visualViewport.addEventListener('scroll', fitVisibleArea);
+}
+
 els.text.addEventListener('input', () => {
+  resizeComposer();
   if (!state.socket || !state.activeId) return;
   state.socket.emit('typing', { chatId: state.activeId, typing: true });
   clearTimeout(state.typingTimer);
@@ -1194,32 +1216,16 @@ document.getElementById('btn-mic').addEventListener('click', () => {
   if (!state.activeId) return;
   toggleRecord();
 });
-state.keyboard = createKeyboard(els.text, sendText, {
-  onEmoji: () => document.getElementById('btn-emoji').click(),
-  onMic: () => document.getElementById('btn-mic').click(),
-});
-document.getElementById('active-chat').appendChild(state.keyboard.root);
-if (window.matchMedia('(pointer: coarse)').matches) {
-  els.text.readOnly = true;
-  els.text.inputMode = 'none';
-}
 function keepLatestVisible() {
   requestAnimationFrame(() => {
     els.messages.scrollTop = els.messages.scrollHeight;
   });
 }
-document.getElementById('btn-keyboard').addEventListener('click', () => {
-  if (state.keyboard.isOpen()) state.keyboard.close();
-  else state.keyboard.open();
+els.text.addEventListener('focus', () => {
+  fitVisibleArea();
+  resizeComposer();
   keepLatestVisible();
 });
-function openSiteKeyboard() {
-  if (!window.matchMedia('(pointer: coarse)').matches) return;
-  state.keyboard.open();
-  keepLatestVisible();
-}
-els.text.addEventListener('focus', openSiteKeyboard);
-els.text.addEventListener('pointerdown', openSiteKeyboard);
 async function sendSticker(sticker) {
   if (!state.activeId) return;
   try {
@@ -1238,7 +1244,6 @@ async function sendSticker(sticker) {
 
 async function openStickers() {
   document.querySelector('.sticker-panel')?.remove();
-  if (state.keyboard && state.keyboard.isOpen()) state.keyboard.close();
   keepLatestVisible();
   const panel = document.createElement('div');
   panel.className = 'sticker-panel';
@@ -1290,7 +1295,7 @@ async function openStickers() {
     if (index === 0) show(items || []);
   });
   panel.append(tabs, add, grid);
-  document.getElementById('active-chat').insertBefore(panel, state.keyboard.root);
+  document.getElementById('active-chat').appendChild(panel);
 }
 
 document.getElementById('btn-sticker').addEventListener('click', () => {
