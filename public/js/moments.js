@@ -3,9 +3,13 @@ import { api, toast } from './api.js';
 const LOVE_WORDS = /(^|[^\p{L}])(amor|amo|amei|amamos|love|apaixon\p{L}*|coração|coracao)(?=$|[^\p{L}])/iu;
 const LOVE_MARKS = /[\u2764\u2665\u{1F495}\u{1F496}\u{1F497}\u{1F498}\u{1F499}\u{1F49A}\u{1F49B}\u{1F49C}\u{1F49D}\u{1F49E}\u{1F49F}\u{1F60D}\u{1F970}\u{1F618}\u{1F48F}\u{1F491}]/u;
 const SPOTIFY = /spotify/i;
+const MORNING = /(^|[^\p{L}])(bom dia|bomdia)(?=$|[^\p{L}])/iu;
+const NIGHT = /(^|[^\p{L}])(boa noite)(?=$|[^\p{L}])/iu;
+const PARTY = /(^|[^\p{L}])(parab[eé]ns|feliz anivers[aá]rio)(?=$|[^\p{L}])/iu;
 
 let canvas;
 let hearts = [];
+let bits = [];
 let frame = 0;
 let spotifyButton;
 let player;
@@ -47,6 +51,8 @@ function tick(now) {
   const ctx = canvas.getContext('2d');
   ctx.clearRect(0, 0, window.innerWidth, window.innerHeight);
   hearts = hearts.filter((heart) => now - heart.born < heart.life);
+  bits = bits.filter((bit) => now - bit.born < bit.life);
+  bits.forEach((bit) => drawBit(ctx, bit, now));
   hearts.forEach((heart) => {
     const t = (now - heart.born) / heart.life;
     const ease = 1 - (1 - t) * (1 - t);
@@ -67,11 +73,90 @@ function tick(now) {
     ctx.fill();
     ctx.restore();
   });
-  if (hearts.length) frame = requestAnimationFrame(tick);
+  if (hearts.length || bits.length) frame = requestAnimationFrame(tick);
   else {
     frame = 0;
     ctx.clearRect(0, 0, window.innerWidth, window.innerHeight);
   }
+}
+
+function drawBit(ctx, bit, now) {
+  const t = Math.max(0, (now - bit.born) / bit.life);
+  if (t > 1) return;
+  const ease = 1 - (1 - t) * (1 - t);
+  ctx.save();
+  ctx.globalAlpha = t < 0.15 ? t / 0.15 : 1 - Math.max(0, (t - 0.7) / 0.3);
+  if (bit.kind === 'confetti') {
+    ctx.translate(bit.x + Math.sin(t * 8 + bit.spin) * 18, bit.y + ease * bit.fall);
+    ctx.rotate(bit.spin + t * 4);
+    ctx.fillStyle = bit.color;
+    ctx.fillRect(-bit.size / 2, -bit.size / 3, bit.size, bit.size * 0.55);
+  } else if (bit.kind === 'sun') {
+    const x = bit.x;
+    const y = bit.y - ease * 36;
+    ctx.translate(x, y);
+    ctx.strokeStyle = '#ffd56a';
+    ctx.fillStyle = '#ffe08a';
+    ctx.lineWidth = 2;
+    for (let i = 0; i < 8; i += 1) {
+      const angle = (Math.PI / 4) * i + t;
+      ctx.beginPath();
+      ctx.moveTo(Math.cos(angle) * 16, Math.sin(angle) * 16);
+      ctx.lineTo(Math.cos(angle) * 26, Math.sin(angle) * 26);
+      ctx.stroke();
+    }
+    ctx.beginPath();
+    ctx.arc(0, 0, 12, 0, Math.PI * 2);
+    ctx.fill();
+  } else {
+    const x = bit.x;
+    const y = bit.y - ease * 28;
+    ctx.translate(x, y);
+    ctx.fillStyle = '#f4e7b0';
+    ctx.beginPath();
+    ctx.arc(0, 0, 16, 0.55, Math.PI * 1.72);
+    ctx.arc(8, -2, 13, Math.PI * 1.55, 0.7, true);
+    ctx.closePath();
+    ctx.fill();
+  }
+  ctx.restore();
+}
+
+function startBits(next) {
+  if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  ensureLayer();
+  bits.push(...next);
+  if (!frame) frame = requestAnimationFrame(tick);
+}
+
+function burstSun() {
+  const now = performance.now();
+  startBits([{ kind: 'sun', born: now, life: 1400, x: window.innerWidth * 0.5, y: window.innerHeight * 0.28 }]);
+}
+
+function burstMoon() {
+  const now = performance.now();
+  startBits([{ kind: 'moon', born: now, life: 1500, x: window.innerWidth * 0.72, y: window.innerHeight * 0.24 }]);
+}
+
+function burstConfetti() {
+  const now = performance.now();
+  const colors = ['#1fbf85', '#ffe08a', '#ff8aa8', '#8ecbff', '#fff4c8'];
+  const next = [];
+  for (let i = 0; i < 28; i += 1) {
+    next.push({
+      kind: 'confetti',
+      born: now + i * 12,
+      life: 1200 + Math.random() * 400,
+      x: window.innerWidth * (0.15 + Math.random() * 0.7),
+      y: window.innerHeight * 0.18,
+      fall: 180 + Math.random() * 220,
+      size: 6 + Math.random() * 6,
+      spin: Math.random() * Math.PI,
+      color: colors[i % colors.length],
+    });
+  }
+  startBits(next);
 }
 
 export function burstHearts() {
@@ -210,5 +295,8 @@ export function noteMessageMoment(message) {
   if (!message || message.deletedForAll || message.type !== 'text' || !message.content) return;
   const text = String(message.content);
   if (LOVE_WORDS.test(text) || LOVE_MARKS.test(text)) burstHearts();
+  if (MORNING.test(text)) burstSun();
+  if (NIGHT.test(text)) burstMoon();
+  if (PARTY.test(text)) burstConfetti();
   if (SPOTIFY.test(text)) showSpotify();
 }

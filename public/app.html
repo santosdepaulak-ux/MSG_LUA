@@ -54,10 +54,16 @@
             <svg viewBox="0 0 24 24"><path d="M15 6l-6 6 6 6"/></svg>
           </button>
           <div class="avatar" id="chat-avatar"></div>
-          <div class="chat-title who">
+          <button class="chat-title who" id="chat-title" type="button" title="Ver fotos da conversa">
             <strong id="chat-name"></strong>
             <small id="chat-status"></small>
-          </div>
+          </button>
+          <button class="icon-btn" id="btn-search-chat" title="Buscar na conversa" aria-label="Buscar na conversa">
+            <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6"/><path d="M20 20l-3.5-3.5"/></svg>
+          </button>
+          <button class="icon-btn" id="btn-gallery" title="Fotos da conversa" aria-label="Fotos da conversa">
+            <svg viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="14" rx="2"/><circle cx="9" cy="10" r="1.4"/><path d="M4 16l4.5-4 3 2.5L15 11l5 5"/></svg>
+          </button>
           <button class="icon-btn" id="btn-mute" title="Silenciar" aria-label="Silenciar">
             <svg viewBox="0 0 24 24"><path d="M6 9v6h3l4 3V6L9 9H6z"/><path d="M16 9l5 6M21 9l-5 6"/></svg>
           </button>
@@ -66,8 +72,16 @@
           </button>
           <button class="lock-btn" id="btn-lock-chat" type="button">Bloquear</button>
         </header>
+        <div class="chat-search hidden" id="chat-search">
+          <input id="chat-search-input" type="search" placeholder="Buscar nesta conversa" autocomplete="off" />
+          <span id="chat-search-count"></span>
+          <button class="icon-btn" id="chat-search-prev" type="button" aria-label="Resultado anterior">↑</button>
+          <button class="icon-btn" id="chat-search-next" type="button" aria-label="Próximo resultado">↓</button>
+          <button class="icon-btn" id="chat-search-close" type="button" aria-label="Fechar busca">×</button>
+        </div>
         <div class="messages" id="messages"></div>
-        <div class="typing" id="typing"></div>
+        <div class="drop-hint hidden" id="drop-hint">Solte a foto para enviar</div>
+        <div class="typing" id="typing" aria-live="polite"></div>
         <div class="reply-bar hidden" id="reply-bar"></div>
         <form class="composer" id="composer">
           <button class="icon-btn" type="button" id="btn-sticker" aria-label="Figurinhas" title="Figurinhas">

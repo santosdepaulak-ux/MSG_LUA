@@ -37,6 +37,46 @@ router.get('/chat/:chatId', (req, res) => {
   }
 });
 
+router.get('/chat/:chatId/search', (req, res) => {
+  try {
+    const chatId = assertMember(req, res);
+    if (!chatId) return;
+    const results = chatService.searchMessages(chatId, req.user.id, req.query.q);
+    res.json({ results });
+  } catch (err) {
+    console.error('[messages] search', err);
+    res.status(500).json({ error: 'Não foi possível buscar nesta conversa.' });
+  }
+});
+
+router.get('/chat/:chatId/around/:messageId', (req, res) => {
+  try {
+    const chatId = assertMember(req, res);
+    if (!chatId) return;
+    const messageId = Number(req.params.messageId);
+    if (!Number.isInteger(messageId) || messageId < 1) {
+      return res.status(400).json({ error: 'Mensagem inválida.' });
+    }
+    const messages = chatService.listMessagesAround(chatId, req.user.id, messageId);
+    if (!messages) return res.status(404).json({ error: 'Mensagem não encontrada.' });
+    res.json({ messages });
+  } catch (err) {
+    console.error('[messages] around', err);
+    res.status(500).json({ error: 'Não foi possível abrir essa mensagem.' });
+  }
+});
+
+router.get('/chat/:chatId/photos', (req, res) => {
+  try {
+    const chatId = assertMember(req, res);
+    if (!chatId) return;
+    res.json({ photos: chatService.listChatPhotos(chatId, req.user.id) });
+  } catch (err) {
+    console.error('[messages] photos', err);
+    res.status(500).json({ error: 'Não foi possível abrir a galeria.' });
+  }
+});
+
 router.post('/chat/:chatId/read', (req, res) => {
   try {
     const chatId = assertMember(req, res);

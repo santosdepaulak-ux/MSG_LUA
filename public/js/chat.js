@@ -23,7 +23,52 @@ const state = {
   typingTimer: null,
   replyTo: null,
   keyboard: null,
+  renderedIds: new Set(),
+  searchHits: [],
+  searchIndex: 0,
+  searchQuery: '',
+  draftMemory: {},
 };
+
+const DRAFT_KEY = 'lua_drafts';
+
+function readDrafts() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(DRAFT_KEY) || '{}');
+    if (saved && typeof saved === 'object') return saved;
+  } catch {
+    // O rascunho continua na memória se o navegador bloquear o armazenamento.
+  }
+  return state.draftMemory;
+}
+
+function writeDrafts(drafts) {
+  state.draftMemory = drafts;
+  try {
+    localStorage.setItem(DRAFT_KEY, JSON.stringify(drafts));
+  } catch {
+    // Sem armazenamento, o rascunho vale só enquanto o app estiver aberto.
+  }
+}
+
+function draftFor(chatId) {
+  const drafts = readDrafts();
+  return typeof drafts[chatId] === 'string' ? drafts[chatId] : '';
+}
+
+function saveDraft(chatId, text) {
+  if (!chatId) return;
+  const drafts = { ...readDrafts() };
+  const value = String(text || '');
+  if (value.trim()) drafts[chatId] = value;
+  else delete drafts[chatId];
+  writeDrafts(drafts);
+}
+
+function restoreDraft(chatId) {
+  els.text.value = draftFor(chatId);
+  resizeComposer();
+}
 
 const els = {
   shell: document.getElementById('shell'),
@@ -124,8 +169,14 @@ function renderChatList() {
     row.append(name, time);
     const preview = document.createElement('div');
     preview.className = 'preview';
-    const prefix = chat.lastMessage && chat.lastMessage.senderId === state.me.id ? 'Você: ' : '';
-    preview.textContent = chat.lastMessage ? `${prefix}${chat.lastMessage.preview}` : 'Sem mensagens';
+    const draft = chat.id === state.activeId ? '' : draftFor(chat.id).trim();
+    if (draft) {
+      preview.classList.add('draft');
+      preview.textContent = `Rascunho: ${draft}`;
+    } else {
+      const prefix = chat.lastMessage && chat.lastMessage.senderId === state.me.id ? 'Você: ' : '';
+      preview.textContent = chat.lastMessage ? `${prefix}${chat.lastMessage.preview}` : 'Sem mensagens';
+    }
     meta.append(row, preview);
     const side = document.createElement('div');
     if (chat.muted) {
@@ -179,7 +230,15 @@ function connect() {
   });
   state.socket.on('typing', (payload) => {
     if (payload.chatId !== state.activeId) return;
-    els.typing.textContent = payload.typing ? `${payload.displayName} está digitando...` : '';
+    els.typing.replaceChildren();
+    if (!payload.typing) return;
+    const label = document.createElement('span');
+    label.textContent = `${payload.displayName} está digitando`;
+    const dots = document.createElement('span');
+    dots.className = 'typing-dots';
+    dots.setAttribute('aria-hidden', 'true');
+    dots.append(document.createElement('i'), document.createElement('i'), document.createElement('i'));
+    els.typing.append(label, dots);
   });
   state.socket.on('presence:update', (payload) => {
     state.chats.forEach((chat) => {
@@ -231,6 +290,11 @@ async function onIncoming(message) {
   const mine = message.senderId === state.me.id;
   if (!mine) noteMessageMoment(message);
   if (message.chatId === state.activeId) {
+    const last = state.messages[state.messages.length - 1];
+    if (last && typeof last.id === 'number' && typeof message.id === 'number' && message.id > last.id + 1) {
+      openChat(state.activeId);
+      return;
+    }
     if (!state.messages.some((item) => item.id === message.id)) state.messages.push(message);
     renderMessages(true);
     if (!mine) markRead(message.chatId);
@@ -260,8 +324,13 @@ async function onIncoming(message) {
 }
 
 async function openChat(chatId) {
+  if (state.activeId && state.activeId !== chatId) saveDraft(state.activeId, els.text.value);
   state.activeId = chatId;
+  state.renderedIds = new Set();
   clearReply();
+  closeChatSearch();
+  restoreDraft(chatId);
+  els.typing.replaceChildren();
   els.shell.classList.add('chat-open');
   els.empty.classList.add('hidden');
   els.active.classList.remove('hidden');
@@ -289,13 +358,23 @@ async function markRead(chatId) {
   }
 }
 
+function headerStatus(peer) {
+  const full = lastSeenLabel(peer);
+  if (!window.matchMedia('(max-width: 480px)').matches) return full;
+  if (peer.online) return 'online';
+  if (full.includes('agora')) return 'visto agora';
+  if (full.includes('recentemente')) return 'visto há pouco';
+  const time = full.replace('visto por último às ', '');
+  return time && time !== full ? `visto ${time}` : full;
+}
+
 function renderHeader() {
   const chat = activeChat();
   if (!chat) return;
   document.getElementById('chat-name').textContent = chat.title;
   renderAvatar(document.getElementById('chat-avatar'), chat.peer || { displayName: chat.title });
   const status = document.getElementById('chat-status');
-  if (chat.type === 'direct' && chat.peer) status.textContent = lastSeenLabel(chat.peer);
+  if (chat.type === 'direct' && chat.peer) status.textContent = headerStatus(chat.peer);
   else status.textContent = `${chat.memberCount} membros · ${chat.onlineCount} online`;
   document.getElementById('btn-members').classList.toggle('hidden', chat.type !== 'group');
   document.getElementById('btn-mute').title = chat.muted ? 'Ativar notificações' : 'Silenciar';
@@ -326,6 +405,11 @@ function renderMessages(scroll) {
     const bubble = document.createElement('article');
     const mine = message.senderId === state.me.id;
     bubble.className = `bubble ${mine ? 'out' : 'in'}`;
+    if (state.renderedIds.size && !state.renderedIds.has(String(message.id))) bubble.classList.add('fresh');
+    state.renderedIds.add(String(message.id));
+    if (state.searchQuery && String(message.id) === String(state.searchHits[state.searchIndex]?.id)) {
+      bubble.classList.add('search-hit');
+    }
     bubble.dataset.id = String(message.id);
     if (message.forwarded && !message.deletedForAll) {
       const forwarded = document.createElement('div');
@@ -357,7 +441,7 @@ function renderMessages(scroll) {
     } else if (message.type === 'text') {
       const text = document.createElement('div');
       text.className = 'text';
-      text.textContent = message.content || '';
+      fillMessageText(text, message.content || '');
       bubble.appendChild(text);
     } else if (message.type === 'sticker') {
       bubble.classList.add('sticker');
@@ -442,8 +526,25 @@ function openImage(src) {
   const img = document.createElement('img');
   img.src = src;
   img.alt = 'Foto';
-  viewer.appendChild(img);
-  viewer.addEventListener('click', () => viewer.remove());
+  const close = document.createElement('button');
+  close.type = 'button';
+  close.className = 'viewer-close';
+  close.setAttribute('aria-label', 'Fechar foto');
+  close.textContent = '×';
+  const shut = () => {
+    viewer.remove();
+    document.removeEventListener('keydown', onKey);
+  };
+  const onKey = (event) => {
+    if (event.key === 'Escape') shut();
+  };
+  close.addEventListener('click', (event) => {
+    event.stopPropagation();
+    shut();
+  });
+  viewer.append(img, close);
+  viewer.addEventListener('click', shut);
+  document.addEventListener('keydown', onKey);
   document.body.appendChild(viewer);
 }
 
@@ -642,8 +743,10 @@ async function sendText() {
   if (!content || !state.activeId) return;
   const replyToId = state.replyTo ? state.replyTo.id : null;
   els.text.value = '';
+  saveDraft(state.activeId, '');
   resizeComposer();
   clearReply();
+  renderChatList();
   const temp = {
     id: `tmp-${Date.now()}`,
     chatId: state.activeId,
@@ -1182,14 +1285,161 @@ async function openPastedImage(clipboard) {
   }
 }
 
+function fillMessageText(node, content) {
+  const query = state.searchQuery.trim();
+  node.replaceChildren();
+  if (!query) {
+    node.textContent = content;
+    return;
+  }
+  const lower = content.toLowerCase();
+  const needle = query.toLowerCase();
+  let cursor = 0;
+  let index = lower.indexOf(needle);
+  if (index < 0) {
+    node.textContent = content;
+    return;
+  }
+  while (index >= 0) {
+    if (index > cursor) node.append(content.slice(cursor, index));
+    const mark = document.createElement('mark');
+    mark.textContent = content.slice(index, index + needle.length);
+    node.appendChild(mark);
+    cursor = index + needle.length;
+    index = lower.indexOf(needle, cursor);
+  }
+  if (cursor < content.length) node.append(content.slice(cursor));
+}
+
+function closeChatSearch() {
+  const bar = document.getElementById('chat-search');
+  if (!bar) return;
+  bar.classList.add('hidden');
+  state.searchHits = [];
+  state.searchIndex = 0;
+  state.searchQuery = '';
+  const input = document.getElementById('chat-search-input');
+  if (input) input.value = '';
+  const count = document.getElementById('chat-search-count');
+  if (count) count.textContent = '';
+}
+
+function updateSearchCount() {
+  const count = document.getElementById('chat-search-count');
+  if (!count) return;
+  if (!state.searchQuery) count.textContent = '';
+  else if (!state.searchHits.length) count.textContent = '0';
+  else count.textContent = `${state.searchIndex + 1}/${state.searchHits.length}`;
+}
+
+async function jumpToMessage(messageId) {
+  const id = Number(messageId);
+  if (!state.messages.some((item) => item.id === id)) {
+    const data = await api(`/api/messages/chat/${state.activeId}/around/${id}`);
+    state.messages = data.messages;
+    state.renderedIds = new Set(state.messages.map((item) => String(item.id)));
+  }
+  renderMessages(false);
+  const bubble = els.messages.querySelector(`[data-id="${id}"]`);
+  if (!bubble) return;
+  bubble.scrollIntoView({ block: 'center', behavior: 'smooth' });
+  bubble.classList.add('flash');
+  setTimeout(() => bubble.classList.remove('flash'), 1400);
+}
+
+async function runChatSearch() {
+  const input = document.getElementById('chat-search-input');
+  const query = input.value.trim();
+  state.searchQuery = query;
+  state.searchHits = [];
+  state.searchIndex = 0;
+  if (!query || !state.activeId) {
+    updateSearchCount();
+    renderMessages(false);
+    return;
+  }
+  try {
+    const data = await api(`/api/messages/chat/${state.activeId}/search?q=${encodeURIComponent(query)}`);
+    state.searchHits = data.results || [];
+    updateSearchCount();
+    if (state.searchHits.length) await jumpToMessage(state.searchHits[0].id);
+    else renderMessages(false);
+  } catch (err) {
+    toast(err.message, 'error');
+  }
+}
+
+async function stepChatSearch(direction) {
+  if (!state.searchHits.length) return;
+  state.searchIndex = (state.searchIndex + direction + state.searchHits.length) % state.searchHits.length;
+  updateSearchCount();
+  await jumpToMessage(state.searchHits[state.searchIndex].id);
+}
+
+async function openGallery() {
+  if (!state.activeId) return;
+  try {
+    const data = await api(`/api/messages/chat/${state.activeId}/photos`);
+    openSheet('Fotos da conversa', (sheet) => {
+      const photos = data.photos || [];
+      if (!photos.length) {
+        const empty = document.createElement('p');
+        empty.className = 'gallery-empty';
+        empty.textContent = 'Nenhuma foto nesta conversa ainda.';
+        sheet.appendChild(empty);
+        return;
+      }
+      const grid = document.createElement('div');
+      grid.className = 'gallery-grid';
+      photos.forEach((photo) => {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'gallery-item';
+        const img = document.createElement('img');
+        img.src = mediaUrl(photo.attachmentPath);
+        img.alt = 'Foto da conversa';
+        img.loading = 'lazy';
+        button.appendChild(img);
+        button.addEventListener('click', () => openImage(img.src));
+        grid.appendChild(button);
+      });
+      sheet.appendChild(grid);
+    });
+  } catch (err) {
+    toast(err.message, 'error');
+  }
+}
+
+function imageFileFromList(files) {
+  return [...(files || [])].find((file) => file && (!file.type || file.type.startsWith('image/'))) || null;
+}
+
+function acceptDroppedImage(file) {
+  if (!file || !state.activeId) return;
+  if (file.size > MAX_PASTE_IMAGE) {
+    toast('A imagem ultrapassa 10 MB.', 'error');
+    return;
+  }
+  openImageComposer(file);
+}
+
 function openImageComposer(file) {
+  if (!state.activeId) {
+    toast('Abra uma conversa para enviar a foto.');
+    return;
+  }
   openSheet('Enviar foto', (sheet, close) => {
     const preview = document.createElement('div');
     preview.className = 'preview-send';
     const img = document.createElement('img');
-    img.src = URL.createObjectURL(file);
-    img.alt = 'Prévia';
+    const previewUrl = URL.createObjectURL(file);
+    img.src = previewUrl;
+    img.alt = 'Prévia da foto';
     preview.appendChild(img);
+    const meta = document.createElement('p');
+    meta.className = 'preview-meta';
+    const megabytes = file.size / (1024 * 1024);
+    meta.textContent = `${file.name || 'Foto'} · ${megabytes >= 0.1 ? `${megabytes.toFixed(1)} MB` : `${Math.max(1, Math.round(file.size / 1024))} KB`}`;
     const single = document.createElement('label');
     single.className = 'checkline';
     const box = document.createElement('input');
@@ -1198,26 +1448,36 @@ function openImageComposer(file) {
     span.textContent = 'Visualização única';
     single.append(box, span);
     const send = document.createElement('button');
-    send.className = 'solid';
+    send.className = 'solid preview-send-btn';
     send.type = 'button';
-    send.textContent = 'Enviar';
+    send.textContent = 'Enviar foto';
+    const finish = () => {
+      URL.revokeObjectURL(previewUrl);
+      close();
+    };
     send.addEventListener('click', async () => {
       send.disabled = true;
+      send.textContent = 'Enviando...';
       const body = new FormData();
       body.append('file', file);
       body.append('kind', 'image');
       body.append('singleView', box.checked ? '1' : '0');
       try {
         if (state.replyTo) body.append('replyToId', String(state.replyTo.id));
-        await api(`/api/messages/chat/${state.activeId}/media`, { method: 'POST', body });
+        const data = await api(`/api/messages/chat/${state.activeId}/media`, { method: 'POST', body });
         clearReply();
-        close();
+        finish();
+        if (data.message && data.message.chatId === state.activeId) {
+          if (!state.messages.some((item) => item.id === data.message.id)) state.messages.push(data.message);
+          renderMessages(true);
+        }
       } catch (err) {
         toast(err.message, 'error');
         send.disabled = false;
+        send.textContent = 'Enviar foto';
       }
     });
-    sheet.append(preview, single, send);
+    sheet.append(preview, meta, single, send);
   });
 }
 
@@ -1280,7 +1540,10 @@ function resizeComposer() {
 }
 
 fitVisibleArea();
-window.addEventListener('resize', fitVisibleArea);
+window.addEventListener('resize', () => {
+  fitVisibleArea();
+  if (state.activeId) renderHeader();
+});
 if (window.visualViewport) {
   window.visualViewport.addEventListener('resize', fitVisibleArea);
   window.visualViewport.addEventListener('scroll', fitVisibleArea);
@@ -1288,6 +1551,7 @@ if (window.visualViewport) {
 
 els.text.addEventListener('input', () => {
   resizeComposer();
+  if (state.activeId) saveDraft(state.activeId, els.text.value);
   if (!state.socket || !state.activeId) return;
   state.socket.emit('typing', { chatId: state.activeId, typing: true });
   clearTimeout(state.typingTimer);
@@ -1328,7 +1592,67 @@ document.getElementById('btn-lock-chat').addEventListener('click', () => {
 });
 document.getElementById('btn-members').addEventListener('click', openMembers);
 document.getElementById('btn-back').addEventListener('click', () => {
+  if (state.activeId) saveDraft(state.activeId, els.text.value);
   els.shell.classList.remove('chat-open');
+  renderChatList();
+});
+document.getElementById('btn-search-chat').addEventListener('click', () => {
+  const bar = document.getElementById('chat-search');
+  bar.classList.remove('hidden');
+  document.getElementById('chat-search-input').focus();
+});
+document.getElementById('chat-search-close').addEventListener('click', () => {
+  closeChatSearch();
+  renderMessages(false);
+});
+document.getElementById('chat-search-prev').addEventListener('click', () => {
+  stepChatSearch(-1).catch((err) => toast(err.message, 'error'));
+});
+document.getElementById('chat-search-next').addEventListener('click', () => {
+  stepChatSearch(1).catch((err) => toast(err.message, 'error'));
+});
+let searchTimer = null;
+document.getElementById('chat-search-input').addEventListener('input', () => {
+  clearTimeout(searchTimer);
+  searchTimer = setTimeout(() => {
+    runChatSearch().catch((err) => toast(err.message, 'error'));
+  }, 220);
+});
+document.getElementById('btn-gallery').addEventListener('click', () => openGallery());
+document.getElementById('chat-title').addEventListener('click', () => openGallery());
+document.getElementById('chat-avatar').addEventListener('click', () => openGallery());
+
+const dropHint = document.getElementById('drop-hint');
+const chatPane = document.getElementById('chat-pane');
+let dragDepth = 0;
+chatPane.addEventListener('dragenter', (event) => {
+  if (!state.activeId) return;
+  const types = [...((event.dataTransfer && event.dataTransfer.types) || [])];
+  if (!types.includes('Files')) return;
+  event.preventDefault();
+  dragDepth += 1;
+  dropHint.classList.remove('hidden');
+});
+chatPane.addEventListener('dragover', (event) => {
+  if (!state.activeId) return;
+  event.preventDefault();
+  event.dataTransfer.dropEffect = 'copy';
+});
+chatPane.addEventListener('dragleave', () => {
+  dragDepth = Math.max(0, dragDepth - 1);
+  if (!dragDepth) dropHint.classList.add('hidden');
+});
+chatPane.addEventListener('drop', (event) => {
+  event.preventDefault();
+  dragDepth = 0;
+  dropHint.classList.add('hidden');
+  if (!state.activeId) return;
+  const file = imageFileFromList(event.dataTransfer && event.dataTransfer.files);
+  if (!file) {
+    toast('Solte uma imagem para enviar.', 'error');
+    return;
+  }
+  acceptDroppedImage(file);
 });
 document.getElementById('btn-mute').addEventListener('click', async () => {
   const chat = activeChat();

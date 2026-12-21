@@ -341,6 +341,84 @@ function listMessages(chatId, viewerId, beforeId, limit = 80) {
   return rows.reverse().map((row) => serializeMessage(row, viewerId));
 }
 
+function visibleMessageClause() {
+  return `NOT EXISTS (
+    SELECT 1 FROM message_hidden h WHERE h.message_id = messages.id AND h.user_id = ?
+  )`;
+}
+
+function searchMessages(chatId, viewerId, rawQuery) {
+  const query = String(rawQuery || '').trim().slice(0, 80);
+  if (!query) return [];
+  const like = `%${query.replace(/[\\%_]/g, '\\$&')}%`;
+  const rows = getDb()
+    .prepare(
+      `SELECT * FROM messages
+       WHERE chat_id = ?
+         AND deleted_for_all = 0
+         AND type = 'text'
+         AND content LIKE ? ESCAPE '\\'
+         AND ${visibleMessageClause()}
+       ORDER BY id DESC
+       LIMIT 40`
+    )
+    .all(chatId, like, viewerId);
+  return rows.map((row) => {
+    const sender = getUserById(row.sender_id);
+    return {
+      id: row.id,
+      content: row.content || '',
+      createdAt: row.created_at,
+      senderName: sender ? sender.display_name : 'Mensagem',
+    };
+  });
+}
+
+function listMessagesAround(chatId, viewerId, messageId) {
+  const db = getDb();
+  const target = db
+    .prepare(
+      `SELECT id FROM messages
+       WHERE chat_id = ? AND id = ?
+         AND ${visibleMessageClause()}`
+    )
+    .get(chatId, messageId, viewerId);
+  if (!target) return null;
+  const before = db
+    .prepare(
+      `SELECT * FROM messages
+       WHERE chat_id = ? AND id < ?
+         AND ${visibleMessageClause()}
+       ORDER BY id DESC LIMIT 40`
+    )
+    .all(chatId, messageId, viewerId);
+  const after = db
+    .prepare(
+      `SELECT * FROM messages
+       WHERE chat_id = ? AND id >= ?
+         AND ${visibleMessageClause()}
+       ORDER BY id ASC LIMIT 41`
+    )
+    .all(chatId, messageId, viewerId);
+  return before.reverse().concat(after).map((row) => serializeMessage(row, viewerId));
+}
+
+function listChatPhotos(chatId, viewerId) {
+  const rows = getDb()
+    .prepare(
+      `SELECT * FROM messages
+       WHERE chat_id = ?
+         AND type = 'image'
+         AND deleted_for_all = 0
+         AND attachment_path IS NOT NULL
+         AND ${visibleMessageClause()}
+       ORDER BY id DESC
+       LIMIT 200`
+    )
+    .all(chatId, viewerId);
+  return rows.map((row) => serializeMessage(row, viewerId));
+}
+
 function replyPreview(replyToId) {
   if (!replyToId) return null;
   const original = getDb().prepare('SELECT * FROM messages WHERE id = ?').get(replyToId);
@@ -600,6 +678,9 @@ module.exports = {
   createGroup,
   listChatsForUser,
   listMessages,
+  searchMessages,
+  listMessagesAround,
+  listChatPhotos,
   serializeMessage,
   insertMessage,
   markDelivered,
