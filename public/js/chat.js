@@ -241,7 +241,9 @@ async function onIncoming(message) {
         ? 'Áudio'
         : message.type === 'single_view_photo'
           ? 'Foto de visualização única'
-          : 'Foto';
+          : message.type === 'sticker'
+            ? 'Figurinha'
+            : 'Foto';
   notifyMessage({
     title: message.sender ? message.sender.displayName : 'Nova mensagem',
     body: preview,
@@ -350,6 +352,15 @@ function renderMessages(scroll) {
       text.className = 'text';
       text.textContent = message.content || '';
       bubble.appendChild(text);
+    } else if (message.type === 'sticker') {
+      bubble.classList.add('sticker');
+      const img = document.createElement('img');
+      img.className = 'sticker';
+      img.alt = 'Figurinha';
+      img.src = message.attachmentPath
+        ? mediaUrl(message.attachmentPath)
+        : `/assets/stickers/${message.content || 'oi'}.png`;
+      bubble.appendChild(img);
     } else if (message.type === 'image') {
       const img = document.createElement('img');
       img.className = 'photo';
@@ -482,6 +493,16 @@ function openMessageMenu(event, message) {
   if (!message.deletedForAll && message.type !== 'single_view_photo') {
     add('Encaminhar', () => openForward(message));
   }
+  if (!message.deletedForAll && message.type === 'sticker') {
+    add('Adicionar às figurinhas', async () => {
+      try {
+        await api('/api/stickers/save', { method: 'POST', json: { messageId: message.id } });
+        toast('Figurinha adicionada.');
+      } catch (err) {
+        toast(err.message, 'error');
+      }
+    });
+  }
   if (message.type === 'text' && message.content && !message.deletedForAll) {
     add('Copiar texto', async () => {
       await navigator.clipboard.writeText(message.content);
@@ -548,7 +569,9 @@ function renderReplyBar() {
       ? 'Áudio'
       : state.replyTo.type === 'single_view_photo'
         ? 'Foto de visualização única'
-        : 'Foto';
+        : state.replyTo.type === 'sticker'
+          ? 'Figurinha'
+          : 'Foto';
   text.append(who, snippet);
   const close = document.createElement('button');
   close.type = 'button';
@@ -1171,7 +1194,10 @@ document.getElementById('btn-mic').addEventListener('click', () => {
   if (!state.activeId) return;
   toggleRecord();
 });
-state.keyboard = createKeyboard(els.text, sendText);
+state.keyboard = createKeyboard(els.text, sendText, {
+  onEmoji: () => document.getElementById('btn-emoji').click(),
+  onMic: () => document.getElementById('btn-mic').click(),
+});
 document.getElementById('active-chat').appendChild(state.keyboard.root);
 if (window.matchMedia('(pointer: coarse)').matches) {
   els.text.readOnly = true;
@@ -1194,6 +1220,99 @@ function openSiteKeyboard() {
 }
 els.text.addEventListener('focus', openSiteKeyboard);
 els.text.addEventListener('pointerdown', openSiteKeyboard);
+async function sendSticker(sticker) {
+  if (!state.activeId) return;
+  try {
+    const data = await api(`/api/messages/chat/${state.activeId}/sticker`, {
+      method: 'POST',
+      json: { kind: sticker.kind, ref: sticker.ref, replyToId: state.replyTo ? state.replyTo.id : null },
+    });
+    clearReply();
+    if (!state.messages.some((item) => item.id === data.message.id)) state.messages.push(data.message);
+    renderMessages(true);
+    await refreshChats();
+  } catch (err) {
+    toast(err.message, 'error');
+  }
+}
+
+async function openStickers() {
+  document.querySelector('.sticker-panel')?.remove();
+  if (state.keyboard && state.keyboard.isOpen()) state.keyboard.close();
+  keepLatestVisible();
+  const panel = document.createElement('div');
+  panel.className = 'sticker-panel';
+  const tabs = document.createElement('div');
+  tabs.className = 'sticker-tabs';
+  const grid = document.createElement('div');
+  grid.className = 'sticker-grid';
+  const add = document.createElement('button');
+  add.type = 'button';
+  add.className = 'sticker-add';
+  add.textContent = 'Adicionar figurinha';
+  add.addEventListener('click', () => document.getElementById('file-sticker').click());
+  let data;
+  try {
+    data = await api('/api/stickers');
+  } catch (err) {
+    toast(err.message, 'error');
+    return;
+  }
+  const show = (items) => {
+    grid.replaceChildren();
+    if (!items.length) {
+      const empty = document.createElement('div');
+      empty.textContent = 'Nenhuma figurinha aqui ainda.';
+      grid.appendChild(empty);
+      return;
+    }
+    items.forEach((sticker) => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.title = sticker.label || 'Figurinha';
+      const img = document.createElement('img');
+      img.src = sticker.url;
+      img.alt = sticker.label || 'Figurinha';
+      btn.appendChild(img);
+      btn.addEventListener('click', () => {
+        panel.remove();
+        sendSticker(sticker);
+      });
+      grid.appendChild(btn);
+    });
+  };
+  [['Lua', data.builtin], ['Recentes', data.recent], ['Minhas', data.mine]].forEach(([label, items], index) => {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.textContent = label;
+    btn.addEventListener('click', () => show(items || []));
+    tabs.appendChild(btn);
+    if (index === 0) show(items || []);
+  });
+  panel.append(tabs, add, grid);
+  document.getElementById('active-chat').insertBefore(panel, state.keyboard.root);
+}
+
+document.getElementById('btn-sticker').addEventListener('click', () => {
+  const existing = document.querySelector('.sticker-panel');
+  if (existing) existing.remove();
+  else openStickers();
+});
+document.getElementById('file-sticker').addEventListener('change', async (event) => {
+  const file = event.target.files[0];
+  event.target.value = '';
+  if (!file) return;
+  const body = new FormData();
+  body.append('file', file);
+  try {
+    await api('/api/stickers', { method: 'POST', body });
+    toast('Figurinha salva.');
+    document.querySelector('.sticker-panel')?.remove();
+    openStickers();
+  } catch (err) {
+    toast(err.message, 'error');
+  }
+});
 document.getElementById('btn-emoji').addEventListener('click', () => {
   const existing = document.querySelector('.emoji-pop');
   if (existing) {

@@ -12,6 +12,7 @@ const {
   IMAGES_DIR,
   AUDIO_DIR,
   AVATARS_DIR,
+  STICKERS_DIR,
   VIZ_UNIC_DIR,
   persistenceStatus,
 } = require('./paths');
@@ -31,6 +32,7 @@ function ensureFolders() {
     IMAGES_DIR,
     AUDIO_DIR,
     AVATARS_DIR,
+    STICKERS_DIR,
     VIZ_UNIC_DIR,
   ].forEach(ensureDir);
 }
@@ -175,6 +177,17 @@ function applySchema(database) {
     CREATE INDEX IF NOT EXISTS idx_deleted_log_time ON deleted_messages_log(deleted_at);
     CREATE INDEX IF NOT EXISTS idx_single_view_message ON single_view_media(message_id);
 
+    CREATE TABLE IF NOT EXISTS stickers (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      user_id INTEGER NOT NULL,
+      kind TEXT NOT NULL,
+      ref TEXT NOT NULL,
+      created_at TEXT NOT NULL,
+      last_used_at TEXT,
+      UNIQUE(user_id, kind, ref),
+      FOREIGN KEY (user_id) REFERENCES users(id)
+    );
+
     CREATE TABLE IF NOT EXISTS push_subscriptions (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       user_id INTEGER NOT NULL,
@@ -215,6 +228,18 @@ function applySchema(database) {
   if (!msgCols.includes('forwarded')) {
     database.exec('ALTER TABLE messages ADD COLUMN forwarded INTEGER NOT NULL DEFAULT 0');
   }
+  database.exec(`
+    CREATE TABLE IF NOT EXISTS stickers (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      user_id INTEGER NOT NULL,
+      kind TEXT NOT NULL,
+      ref TEXT NOT NULL,
+      created_at TEXT NOT NULL,
+      last_used_at TEXT,
+      UNIQUE(user_id, kind, ref),
+      FOREIGN KEY (user_id) REFERENCES users(id)
+    );
+  `);
   const settingCols = database.prepare('PRAGMA table_info(user_settings)').all().map((c) => c.name);
   if (!settingCols.includes('theme')) {
     database.exec("ALTER TABLE user_settings ADD COLUMN theme TEXT NOT NULL DEFAULT 'dark'");

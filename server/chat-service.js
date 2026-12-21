@@ -142,6 +142,7 @@ function previewFor(message, viewerId) {
   if (message.type === 'image') return 'Foto';
   if (message.type === 'audio') return 'Áudio';
   if (message.type === 'single_view_photo') return 'Foto de visualização única';
+  if (message.type === 'sticker') return 'Figurinha';
   return message.content || '';
 }
 
@@ -350,6 +351,7 @@ function replyPreview(replyToId) {
   else if (original.type === 'image') preview = 'Foto';
   else if (original.type === 'audio') preview = 'Áudio';
   else if (original.type === 'single_view_photo') preview = 'Foto de visualização única';
+  else if (original.type === 'sticker') preview = 'Figurinha';
   return {
     id: original.id,
     senderName: sender ? sender.display_name : 'Mensagem',

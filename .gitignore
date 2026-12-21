@@ -7,10 +7,12 @@ data/.vapid.json
 uploads/images/*
 uploads/audio/*
 uploads/avatars/*
+uploads/stickers/*
 viz_unic/*
 !uploads/images/.gitkeep
 !uploads/audio/.gitkeep
 !uploads/avatars/.gitkeep
+!uploads/stickers/.gitkeep
 !viz_unic/.gitkeep
 !data/backups/.gitkeep
 .env

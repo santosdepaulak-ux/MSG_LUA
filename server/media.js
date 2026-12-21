@@ -1,7 +1,7 @@
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
-const { IMAGES_DIR, AUDIO_DIR, AVATARS_DIR, VIZ_UNIC_DIR } = require('./paths');
+const { IMAGES_DIR, AUDIO_DIR, AVATARS_DIR, STICKERS_DIR, VIZ_UNIC_DIR } = require('./paths');
 const { safeStoredName } = require('./security');
 
 const IMAGE_TYPES = {
@@ -70,6 +70,16 @@ function saveImage(file) {
   return { filename, mime, size: file.buffer.length, relative: `images/${filename}` };
 }
 
+function saveSticker(file) {
+  if (!file || !file.buffer) throw httpError(400, 'Envie uma imagem para a figurinha.');
+  if (file.buffer.length > 2 * 1024 * 1024) throw httpError(400, 'A figurinha ultrapassa 2 MB.');
+  const mime = sniffImage(file.buffer);
+  if (!mime || !IMAGE_TYPES[mime]) throw httpError(400, 'Use PNG, JPG, WEBP ou GIF.');
+  const filename = randomName(IMAGE_TYPES[mime]);
+  writeBuffer(STICKERS_DIR, filename, file.buffer);
+  return { filename, mime, size: file.buffer.length, relative: `stickers/${filename}` };
+}
+
 function saveAvatar(file) {
   if (!file || !file.buffer) throw httpError(400, 'Envie uma foto de perfil.');
   if (file.buffer.length > MAX_IMAGE) throw httpError(400, 'A imagem ultrapassa 10 MB.');
@@ -113,7 +123,7 @@ function sanitizeOriginal(name) {
 
 function resolveUpload(kind, filename) {
   if (!safeStoredName(filename)) return null;
-  const map = { images: IMAGES_DIR, audio: AUDIO_DIR, avatars: AVATARS_DIR };
+  const map = { images: IMAGES_DIR, audio: AUDIO_DIR, avatars: AVATARS_DIR, stickers: STICKERS_DIR };
   const dir = map[kind];
   if (!dir) return null;
   const full = path.join(dir, filename);
@@ -158,6 +168,7 @@ module.exports = {
   MAX_AUDIO,
   saveImage,
   saveAvatar,
+  saveSticker,
   saveAudio,
   saveSingleView,
   resolveUpload,

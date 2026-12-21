@@ -59,6 +59,7 @@ function previewOf(message) {
   if (message.type === 'image') return 'Foto';
   if (message.type === 'audio') return 'Áudio';
   if (message.type === 'single_view_photo') return 'Foto de visualização única';
+  if (message.type === 'sticker') return 'Figurinha';
   return message.content || 'Nova mensagem';
 }
 

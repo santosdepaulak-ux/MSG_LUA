@@ -4,6 +4,8 @@ const { requireUser } = require('../auth');
 const chatService = require('../chat-service');
 const { saveImage, saveAudio, saveSingleView } = require('../media');
 const { scheduleBackup } = require('../backup');
+const { isBuiltin } = require('../stickers');
+const { rememberSticker } = require('./stickers.routes');
 
 const router = express.Router();
 router.use(requireUser);
@@ -120,6 +122,43 @@ router.post('/chat/:chatId/media', upload.single('file'), (req, res) => {
   } catch (err) {
     console.error('[messages] media', err);
     res.status(err.status || 500).json({ error: err.status ? err.message : 'Não foi possível enviar a mídia.' });
+  }
+});
+
+router.post('/chat/:chatId/sticker', (req, res) => {
+  try {
+    const chatId = assertMember(req, res);
+    if (!chatId) return;
+    const kind = String(req.body.kind || '');
+    const ref = String(req.body.ref || '');
+    let content = null;
+    let attachmentPath = null;
+    if (kind === 'builtin' && isBuiltin(ref)) {
+      content = ref;
+    } else if (kind === 'file' && /^stickers\/[a-f0-9]{32}\.(jpg|png|webp|gif)$/.test(ref)) {
+      const owned = require('../db').getDb()
+        .prepare('SELECT 1 FROM stickers WHERE user_id = ? AND kind = ? AND ref = ?')
+        .get(req.user.id, 'file', ref);
+      if (!owned) return res.status(404).json({ error: 'Figurinha não encontrada.' });
+      attachmentPath = ref;
+    } else {
+      return res.status(400).json({ error: 'Figurinha inválida.' });
+    }
+    const message = chatService.insertMessage({
+      chatId,
+      senderId: req.user.id,
+      type: 'sticker',
+      content,
+      attachmentPath,
+      replyToId: req.body.replyToId,
+    });
+    rememberSticker(req.user.id, kind, kind === 'file' ? ref : ref);
+    scheduleBackup('figurinha');
+    if (typeof req.app.get('broadcastMessage') === 'function') req.app.get('broadcastMessage')(message);
+    res.status(201).json({ message: chatService.serializeMessage(message, req.user.id) });
+  } catch (err) {
+    console.error('[messages] sticker', err);
+    res.status(err.status || 500).json({ error: err.status ? err.message : 'Não foi possível enviar a figurinha.' });
   }
 });
 

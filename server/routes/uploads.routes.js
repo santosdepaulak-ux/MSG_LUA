@@ -33,6 +33,13 @@ router.get('/media/:kind/:filename', requireUnlocked, (req, res) => {
     }
 
     const relative = `${kind}/${filename}`;
+    if (kind === 'stickers') {
+      const owned = getDb()
+        .prepare('SELECT 1 FROM stickers WHERE user_id = ? AND kind = ? AND ref = ?')
+        .get(req.user.id, 'file', relative);
+      if (owned) return sendFile(res, filePath);
+    }
+
     const message = getDb()
       .prepare('SELECT * FROM messages WHERE attachment_path = ?')
       .get(relative);
