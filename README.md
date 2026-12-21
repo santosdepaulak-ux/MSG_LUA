@@ -54,7 +54,7 @@ No perfil, cada pessoa pode criar um código numérico de bloqueio. Com o códig
 4. Em uma foto, marque **Visualização única** antes de enviar. O destinatário abre uma vez; depois a imagem some do chat e permanece no painel admin.
 5. Toque em uma mensagem para responder, encaminhar, copiar, editar ou apagar. Só o autor edita o próprio texto, e a bolha passa a mostrar “editada”. No celular, deslize a mensagem para a direita para responder.
 6. No celular, o campo de mensagem usa o teclado do próprio aparelho, como o do iPhone. O texto continua visível enquanto você escreve. O botão de figurinhas envia as figurinhas do pacote Lua ou uma imagem que você adicionar.
-7. Nas configurações, ative as notificações do navegador e use Adicionar à tela de início. No iPhone, abra o app pelo ícone da tela de início: a sessão do Safari é recuperada e as conversas carregam. Se o ícone antigo continuar na tela, remova-o e adicione de novo para aparecer o panda.
+7. Nas configurações, ative as notificações do navegador e use Adicionar à tela de início. No iPhone, abra o app pelo ícone da tela de início: a sessão do Safari é recuperada e as conversas carregam. Se o ícone antigo continuar na tela, remova-o e adicione de novo para aparecer o panda. A notificação nunca mostra o nome da pessoa nem o texto da mensagem: aparece como LUA I.A com avisos aleatórios, por exemplo “Créditos renovados em: 40 dias”.
 8. Use o sino no cabeçalho para silenciar a conversa. A preferência continua depois de reiniciar.
 9. No perfil, altere nome, foto, senha, som e tema. Use **Trocar de conta** para entrar na outra conta, por exemplo a de administrador, e voltar depois sem perder as duas sessões neste aparelho. **Sair** encerra só a conta atual.
 

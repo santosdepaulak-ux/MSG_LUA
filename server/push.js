@@ -4,6 +4,7 @@ const { getDb } = require('./db');
 const { VAPID_PATH } = require('./paths');
 const { nowIso } = require('./time');
 const chatService = require('./chat-service');
+const { coverNotification } = require('./notify-cover');
 
 let publicKey = null;
 
@@ -55,17 +56,8 @@ function removeSubscription(userId, endpoint) {
   getDb().prepare('DELETE FROM push_subscriptions WHERE user_id = ? AND endpoint = ?').run(userId, endpoint);
 }
 
-function previewOf(message) {
-  if (message.type === 'image') return 'Foto';
-  if (message.type === 'audio') return 'Áudio';
-  if (message.type === 'single_view_photo') return 'Foto de visualização única';
-  if (message.type === 'sticker') return 'Figurinha';
-  return message.content || 'Nova mensagem';
-}
-
 async function notifyOfflineMembers(message) {
   loadVapid();
-  const sender = chatService.getUserById(message.sender_id);
   const members = chatService.memberIds(message.chat_id);
   const db = getDb();
   for (const memberId of members) {
@@ -74,9 +66,10 @@ async function notifyOfflineMembers(message) {
     const settings = db.prepare('SELECT desktop_notifications FROM user_settings WHERE user_id = ?').get(memberId);
     if (settings && !settings.desktop_notifications) continue;
     const rows = db.prepare('SELECT * FROM push_subscriptions WHERE user_id = ?').all(memberId);
+    const cover = coverNotification();
     const payload = JSON.stringify({
-      title: sender ? sender.display_name : 'Lua',
-      body: previewOf(message),
+      title: cover.title,
+      body: cover.body,
       chatId: message.chat_id,
     });
     for (const row of rows) {

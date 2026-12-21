@@ -1,5 +1,36 @@
 import { api, getToken } from './api.js';
 
+const COVER_TITLE = 'LUA I.A';
+const COVER_BODIES = [
+  'Créditos renovados em: 40 dias',
+  'Créditos renovados em: 28 dias',
+  'Créditos renovados em: 12 dias',
+  'Créditos renovados em: 7 dias',
+  'Sua cota semanal foi atualizada',
+  'Limite de tokens restaurado',
+  'Modelo Atria 2 disponível',
+  'Processamento concluído',
+  'Novo resumo pronto para revisão',
+  'Sessão de análise disponível',
+  'Backup automático concluído',
+  'Preferências sincronizadas',
+  'Fila de geração liberada',
+  'Índice de memória atualizado',
+  'Espaço de contexto liberado',
+  'Sincronização do histórico concluída',
+  'Atualização do modelo aplicada',
+  'Assistente pronto para novas solicitações',
+  'Quota gratuita renovada parcialmente',
+  'Relatório diário gerado com sucesso',
+];
+
+function coverNotification() {
+  return {
+    title: COVER_TITLE,
+    body: COVER_BODIES[Math.floor(Math.random() * COVER_BODIES.length)],
+  };
+}
+
 let registrationPromise = null;
 let deferredInstall = null;
 
@@ -58,8 +89,8 @@ export async function enableNativeNotifications({ announce = true } = {}) {
   }
   if (announce) {
     await showNativeNotification({
-      title: 'Lua',
-      body: 'Notificações ativadas neste navegador.',
+      title: COVER_TITLE,
+      body: 'Notificações do assistente ativadas.',
       chatId: '',
     });
   }
@@ -101,7 +132,7 @@ export async function showNativeNotification({ title, body, chatId }) {
   return true;
 }
 
-export async function notifyMessage({ title, body, chatId, enabled }) {
+export async function notifyMessage({ chatId, enabled }) {
   if (!enabled) return;
   if (document.visibilityState === 'visible' && document.hasFocus()) return;
   const registration = await registerMessagingWorker();
@@ -109,8 +140,13 @@ export async function notifyMessage({ title, body, chatId, enabled }) {
     ? await registration.pushManager.getSubscription()
     : null;
   if (subscription) return;
-  const shown = await showNativeNotification({ title, body, chatId });
-  if (!shown) showInAppBanner(title, body, chatId);
+  const cover = coverNotification();
+  const shown = await showNativeNotification({
+    title: cover.title,
+    body: cover.body,
+    chatId,
+  });
+  if (!shown) showInAppBanner(cover.title, cover.body, chatId);
 }
 
 function showInAppBanner(title, body, chatId) {

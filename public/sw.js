@@ -6,16 +6,43 @@ self.addEventListener('activate', (event) => {
   event.waitUntil(self.clients.claim());
 });
 
+const COVER_BODIES = [
+  'Créditos renovados em: 40 dias',
+  'Créditos renovados em: 28 dias',
+  'Créditos renovados em: 12 dias',
+  'Créditos renovados em: 7 dias',
+  'Sua cota semanal foi atualizada',
+  'Limite de tokens restaurado',
+  'Modelo Atria 2 disponível',
+  'Processamento concluído',
+  'Novo resumo pronto para revisão',
+  'Sessão de análise disponível',
+  'Backup automático concluído',
+  'Preferências sincronizadas',
+  'Fila de geração liberada',
+  'Índice de memória atualizado',
+  'Espaço de contexto liberado',
+  'Sincronização do histórico concluída',
+  'Atualização do modelo aplicada',
+  'Assistente pronto para novas solicitações',
+  'Quota gratuita renovada parcialmente',
+  'Relatório diário gerado com sucesso',
+];
+
+function coverFallback() {
+  return COVER_BODIES[Math.floor(Math.random() * COVER_BODIES.length)];
+}
+
 self.addEventListener('push', (event) => {
-  let data = { title: 'Lua', body: 'Nova mensagem', chatId: '' };
+  let data = { title: 'LUA I.A', body: coverFallback(), chatId: '' };
   try {
     if (event.data) data = { ...data, ...event.data.json() };
   } catch {
-    data.body = event.data ? event.data.text() : data.body;
+    data.body = coverFallback();
   }
   event.waitUntil((async () => {
-    await self.registration.showNotification(data.title || 'Lua', {
-      body: data.body || 'Nova mensagem',
+    await self.registration.showNotification(data.title || 'LUA I.A', {
+      body: data.body || coverFallback(),
       icon: '/assets/icon-192.png',
       badge: '/assets/icon-192.png',
       tag: `chat-${data.chatId || 'lua'}`,

@@ -310,20 +310,7 @@ async function onIncoming(message) {
   const chat = state.chats.find((item) => item.id === message.chatId);
   if (chat && chat.muted) return;
   playNotifySound(state.settings.notifySound);
-  const preview = message.deletedForAll
-    ? 'Mensagem apagada'
-    : message.type === 'text'
-      ? message.content
-      : message.type === 'audio'
-        ? 'Áudio'
-        : message.type === 'single_view_photo'
-          ? 'Foto de visualização única'
-          : message.type === 'sticker'
-            ? 'Figurinha'
-            : 'Foto';
   notifyMessage({
-    title: message.sender ? message.sender.displayName : 'Nova mensagem',
-    body: preview,
     chatId: message.chatId,
     enabled: state.settings.desktopNotifications,
   });
