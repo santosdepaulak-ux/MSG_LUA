@@ -1,4 +1,5 @@
 import { api, setToken, toast } from './api.js';
+import { showDecoy } from './decoy.js';
 
 function rememberSession(me) {
   if (me && me.token) setToken(me.token);
@@ -66,6 +67,64 @@ async function resolveStep(fields, inputs) {
 }
 
 const OPEN_KEY = 'lua_app_open';
+const DECOY_KEY = 'lua_decoy';
+
+function decoyActive() {
+  try {
+    return sessionStorage.getItem(DECOY_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+function setDecoy(active) {
+  try {
+    if (active) sessionStorage.setItem(DECOY_KEY, '1');
+    else sessionStorage.removeItem(DECOY_KEY);
+  } catch {
+    // Sem sessionStorage, a tela falsa vale só enquanto esta página estiver aberta.
+  }
+}
+
+async function askAccessKey() {
+  if (decoyActive()) await showDecoy();
+  while (true) {
+    const key = await readKey();
+    try {
+      await api('/api/auth/key', { method: 'POST', json: { key } });
+      setDecoy(false);
+      return;
+    } catch (err) {
+      if (err.status !== 401) throw err;
+      setDecoy(true);
+      await showDecoy();
+    }
+  }
+}
+
+function readKey() {
+  return new Promise((resolve) => {
+    const { wrap, card } = shell('Chave de acesso', 'A senha da conta não abre o app sozinha. Informe a chave.');
+    const label = document.createElement('label');
+    label.textContent = 'Chave';
+    const input = document.createElement('input');
+    input.type = 'password';
+    input.autocomplete = 'off';
+    input.required = true;
+    const button = document.createElement('button');
+    button.className = 'primary';
+    button.type = 'submit';
+    button.textContent = 'Abrir';
+    card.append(label, input, button);
+    input.focus();
+    card.addEventListener('submit', (event) => {
+      event.preventDefault();
+      const value = input.value;
+      wrap.remove();
+      resolve(value);
+    });
+  });
+}
 
 function appSessionOpen() {
   try {
@@ -104,9 +163,7 @@ export async function ensureAppOpen() {
     return null;
   }
   if (me.needsKey) {
-    await ask('Chave de acesso', 'A senha da conta não abre o app sozinha. Informe a chave.', [
-      { name: 'key', label: 'Chave', type: 'password' },
-    ], 'Abrir');
+    await askAccessKey();
     me = rememberSession(await api('/api/auth/me'));
   }
   if (me.needsLock) {

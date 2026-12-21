@@ -40,7 +40,7 @@ Administrador criado automaticamente:
 
 O administrador entra direto no painel `/admin`. Ele não aparece nos contatos e não usa o chat.
 
-A senha da conta e a chave são coisas separadas. Depois do usuário e da senha, o app pede a chave `LUA`. Só então a conversa ou o painel abre.
+A senha da conta e a chave são coisas separadas. Depois do usuário e da senha, o app pede a chave `LUA`. Só então a conversa ou o painel abre. Se a chave for digitada errada, aparece uma tela de outro serviço. Para voltar ao pedido da chave, envie `LUA` no campo de mensagem dessa tela.
 
 Para criar uma conta comum, use **Criar conta**, escolha a própria senha e informe a chave de registro `LUA`.
 
