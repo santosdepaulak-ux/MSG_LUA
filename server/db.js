@@ -13,6 +13,7 @@ const {
   AUDIO_DIR,
   AVATARS_DIR,
   VIZ_UNIC_DIR,
+  persistenceStatus,
 } = require('./paths');
 const { nowIso } = require('./time');
 
@@ -242,17 +243,32 @@ function seedAdmin(database) {
   insert();
 }
 
-function openDatabase() {
+async function openDatabase() {
   ensureFolders();
+  const backup = require('./backup');
+  backup.restoreLatestBackupIfDatabaseMissing();
   const fresh = !fs.existsSync(DB_PATH);
   db = new Database(DB_PATH);
+  if (!fresh) {
+    try {
+      await backup.runBackup();
+      console.log('[backup] cópia feita antes de abrir e atualizar o banco');
+    } catch (err) {
+      console.error('[backup] não foi possível copiar o banco antes da atualização:', err.message);
+    }
+  }
   applySchema(db);
   seedAdmin(db);
   db.prepare('UPDATE users SET online = 0').run();
+  const status = persistenceStatus();
   if (fresh) {
     console.log('[db] Banco criado em', DB_PATH);
   } else {
     console.log('[db] Banco aberto em', DB_PATH);
+  }
+  console.log('[db] Pasta persistente:', status.dataDir);
+  if (!status.durable) {
+    console.error('[db] Este servidor está no Railway sem volume. O próximo deploy apaga usuários, senhas e conversas. Monte um volume no serviço.');
   }
   return db;
 }

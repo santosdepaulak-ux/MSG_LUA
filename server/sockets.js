@@ -2,7 +2,7 @@ const { loadUserFromToken } = require('./auth');
 const { getDb } = require('./db');
 const { nowIso } = require('./time');
 const chatService = require('./chat-service');
-const { scheduleBackup } = require('./backup');
+const { scheduleBackup, backupBeforeChange } = require('./backup');
 const { notifyOfflineMembers } = require('./push');
 
 const socketsByUser = new Map();
@@ -115,8 +115,9 @@ function attachSockets(io) {
       }
     });
 
-    socket.on('message:send', (payload, ack) => {
+    socket.on('message:send', async (payload, ack) => {
       try {
+        await backupBeforeChange('mensagem');
         const chatId = Number(payload && payload.chatId);
         const content = String((payload && payload.content) || '').replace(/\r\n/g, '\n').trim();
         if (!chatService.isMember(chatId, userId)) {

@@ -6,8 +6,7 @@ const { getDb, closeDatabase, openDatabase } = require('../db');
 const { publicUser } = require('../auth');
 const chatService = require('../chat-service');
 const { resolveUpload, resolveSingleView, contentTypeFor } = require('../media');
-const { listBackupFiles, resolveBackupFile } = require('../backup');
-const { DB_PATH } = require('../paths');
+const { listBackupFiles, resolveBackupFile, backupBeforeChange, restoreBackupFile } = require('../backup');
 
 const router = express.Router();
 router.use(requireAdmin);
@@ -280,22 +279,19 @@ router.get('/backups', (req, res) => {
   }
 });
 
-router.post('/backups/:name/restore', (req, res) => {
+router.post('/backups/:name/restore', async (req, res) => {
   try {
     const file = resolveBackupFile(req.params.name);
     if (!file) return res.status(404).json({ error: 'Backup não encontrado.' });
+    await backupBeforeChange('restaurar backup');
     closeDatabase();
-    fs.copyFileSync(file, DB_PATH);
-    const wal = `${DB_PATH}-wal`;
-    const shm = `${DB_PATH}-shm`;
-    if (fs.existsSync(wal)) fs.unlinkSync(wal);
-    if (fs.existsSync(shm)) fs.unlinkSync(shm);
-    openDatabase();
+    restoreBackupFile(req.params.name);
+    await openDatabase();
     res.json({ ok: true });
   } catch (err) {
     console.error('[admin] restore', err);
     try {
-      openDatabase();
+      await openDatabase();
     } catch (reopenErr) {
       console.error('[admin] reopen after restore', reopenErr);
     }

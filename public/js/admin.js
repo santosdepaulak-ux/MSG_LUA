@@ -278,7 +278,7 @@ async function loadBackups() {
     if (!data.backups.length) {
       const empty = document.createElement('div');
       empty.className = 'empty';
-      empty.textContent = 'Ainda não há backups. Eles aparecem depois da primeira mensagem ou cadastro.';
+      empty.textContent = 'Ainda não há backups. Eles aparecem antes de cada alteração e a cada 20 minutos.';
       tabs.backups.appendChild(empty);
       return;
     }

@@ -86,8 +86,12 @@ O sistema mantém no máximo os 20 backups mais recentes.
 
 Nas configurações, use **Ativar notificações** e **Adicionar à tela de início**. No iPhone, o Safari só entrega notificação do sistema depois que o app está na tela de início: toque em Compartilhar e em Adicionar à Tela de Início.
 
-O Railway usa `npm start` e a porta da variável `PORT`. Para o banco e as mídias continuarem depois de um novo deploy, monte um volume em `/data` do projeto, ou nas pastas `data`, `uploads` e `viz_unic`.
+O Railway usa `npm start` e a porta da variável `PORT`. O disco do deploy é apagado a cada atualização. Para usuários, senhas, conversas e mídias continuarem salvos, crie um volume no serviço e monte-o em `/data`. O Railway informa esse caminho em `RAILWAY_VOLUME_MOUNT_PATH`, e o app grava o banco, os backups, as fotos e os áudios dentro do volume. Sem esse volume, o próximo deploy começa de novo só com o administrador.
 
 ## Persistência
 
-Cada mensagem, anexo, áudio ou cadastro dispara uma cópia do banco. Arquivos de mídia não são apagados quando a mensagem é ocultada ou a foto única é aberta.
+O banco fica em `data/app.db`, ou dentro do volume quando ele existe. Antes de abrir o banco numa atualização, o servidor copia o banco atual. Se o arquivo do banco sumir e existir backup, o backup mais recente volta sozinho, com as conversas e os logins.
+
+Antes de cada cadastro, senha, mensagem, foto, áudio ou alteração administrativa, o app grava outro backup. Também grava um backup a cada 20 minutos e outro ao encerrar. Cada cópia leva o banco e as pastas de mídia. Ficam guardados os 144 backups mais recentes, cerca de dois dias de cópias de 20 minutos.
+
+No painel administrativo, a aba de backups restaura uma dessas cópias. A restauração também guarda o estado atual antes de trocar o banco.

@@ -7,16 +7,13 @@ const { parseCookies, loadUserFromToken, readToken } = require('./auth');
 const { blockCrossSiteWrites, securityHeaders } = require('./security');
 const { PUBLIC_DIR } = require('./paths');
 const { attachSockets, broadcastMessage } = require('./sockets');
+const { backupBeforeChange, startPeriodicBackups, runBackup } = require('./backup');
+const { closeDatabase } = require('./db');
 const authRoutes = require('./routes/auth.routes');
 const chatRoutes = require('./routes/chats.routes');
 const messageRoutes = require('./routes/messages.routes');
 const uploadRoutes = require('./routes/uploads.routes');
 const adminRoutes = require('./routes/admin.routes');
-
-ensureFolders();
-openDatabase();
-getJwtSecret();
-require('./push').loadVapid();
 
 const app = express();
 const server = http.createServer(app);
@@ -34,6 +31,27 @@ app.use(parseCookies);
 app.use(blockCrossSiteWrites);
 app.use(express.json({ limit: '1mb' }));
 app.use(express.urlencoded({ extended: false }));
+
+const SKIP_BACKUP = new Set([
+  '/api/auth/login',
+  '/api/auth/key',
+  '/api/auth/unlock',
+  '/api/auth/logout',
+  '/api/auth/relock',
+]);
+
+app.use(async (req, res, next) => {
+  if (!['POST', 'PUT', 'PATCH', 'DELETE'].includes(req.method)) return next();
+  if (!req.path.startsWith('/api/') && !req.path.startsWith('/admin/api/')) return next();
+  if (SKIP_BACKUP.has(req.path) || req.path.endsWith('/read')) return next();
+  try {
+    await backupBeforeChange(`${req.method} ${req.path}`);
+    next();
+  } catch (err) {
+    console.error('[backup] alteração bloqueada', err);
+    res.status(500).json({ error: 'Não foi possível guardar o backup antes da alteração.' });
+  }
+});
 
 app.use('/api/auth', authRoutes);
 app.use('/api/chats', chatRoutes);
@@ -105,8 +123,6 @@ app.use((err, req, res, _next) => {
   res.status(500).send('Erro interno.');
 });
 
-attachSockets(io);
-
 process.on('uncaughtException', (err) => {
   console.error('[uncaught]', err);
 });
@@ -115,8 +131,38 @@ process.on('unhandledRejection', (err) => {
 });
 
 const PORT = Number(process.env.PORT) || 3000;
-server.listen(PORT, '0.0.0.0', () => {
-  console.log(`Lua mensagens em http://localhost:${PORT}`);
-});
 
-module.exports = { app, server };
+async function start() {
+  ensureFolders();
+  await openDatabase();
+  getJwtSecret();
+  require('./push').loadVapid();
+  attachSockets(io);
+  startPeriodicBackups();
+  server.listen(PORT, '0.0.0.0', () => {
+    console.log(`Lua mensagens em http://localhost:${PORT}`);
+  });
+}
+
+async function shutdown(signal) {
+  console.log(`[db] ${signal}: guardando backup antes de encerrar`);
+  try {
+    await runBackup();
+  } catch (err) {
+    console.error('[backup] falhou no encerramento', err.message);
+  }
+  closeDatabase();
+  process.exit(0);
+}
+
+process.on('SIGTERM', () => { shutdown('SIGTERM'); });
+process.on('SIGINT', () => { shutdown('SIGINT'); });
+
+if (require.main === module) {
+  start().catch((err) => {
+    console.error('[db] falha ao iniciar', err);
+    process.exit(1);
+  });
+}
+
+module.exports = { app, server, start };
