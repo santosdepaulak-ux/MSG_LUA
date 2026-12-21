@@ -165,7 +165,7 @@
   color: var(--muted);
   font-size: 0.72rem;
 }
-.bubble img.photo { border-radius: 10px; max-height: 280px; cursor: pointer; }
+.bubble img.photo { display: block; max-width: 100%; width: auto; height: auto; border-radius: 10px; max-height: 280px; cursor: pointer; }
 .deleted { font-style: italic; color: var(--muted); }
 .ticks { display: inline-flex; width: 18px; height: 12px; }
 .ticks svg { width: 18px; height: 12px; }

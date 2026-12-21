@@ -416,7 +416,18 @@ function renderMessages(scroll) {
     }, { passive: true });
     els.messages.appendChild(bubble);
   });
-  if (scroll) els.messages.scrollTop = els.messages.scrollHeight;
+  if (scroll) stickMessagesToLatest();
+}
+
+function stickMessagesToLatest() {
+  const box = els.messages;
+  box.scrollTop = box.scrollHeight;
+  for (const img of box.querySelectorAll('img')) {
+    if (img.complete) continue;
+    img.addEventListener('load', () => {
+      box.scrollTop = box.scrollHeight;
+    }, { once: true });
+  }
 }
 
 function receiptTitle(message) {
@@ -1090,6 +1101,87 @@ function check(label, value, onChange) {
   return row;
 }
 
+const PASTE_IMAGE_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp', 'image/gif']);
+const MAX_PASTE_IMAGE = 10 * 1024 * 1024;
+
+function sniffPastedImage(bytes) {
+  if (!bytes || bytes.length < 12) return null;
+  if (bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) return 'image/jpeg';
+  if (bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47) return 'image/png';
+  if (bytes[0] === 0x47 && bytes[1] === 0x49 && bytes[2] === 0x46) return 'image/gif';
+  const tag = String.fromCharCode(bytes[0], bytes[1], bytes[2], bytes[3]);
+  const webp = String.fromCharCode(bytes[8], bytes[9], bytes[10], bytes[11]);
+  if (tag === 'RIFF' && webp === 'WEBP') return 'image/webp';
+  return null;
+}
+
+function clipboardImageFile(clipboard) {
+  if (!clipboard) return null;
+  for (const file of clipboard.files || []) {
+    if (!file.type || file.type.startsWith('image/')) return file;
+  }
+  for (const item of clipboard.items || []) {
+    if (item.kind === 'file' && (!item.type || item.type.startsWith('image/'))) {
+      const file = item.getAsFile();
+      if (file) return file;
+    }
+  }
+  return null;
+}
+
+function imageExtension(mime) {
+  if (mime === 'image/jpeg') return 'jpg';
+  if (mime === 'image/webp') return 'webp';
+  if (mime === 'image/gif') return 'gif';
+  return 'png';
+}
+
+async function imageFileAsPng(file) {
+  const bitmap = await createImageBitmap(file);
+  const canvas = document.createElement('canvas');
+  canvas.width = bitmap.width;
+  canvas.height = bitmap.height;
+  canvas.getContext('2d').drawImage(bitmap, 0, 0);
+  bitmap.close();
+  const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/png'));
+  if (!blob) throw new Error('png');
+  return new File([blob], `print-${Date.now()}.png`, { type: 'image/png' });
+}
+
+async function preparePastedImage(file) {
+  const bytes = new Uint8Array(await file.slice(0, 12).arrayBuffer());
+  const sniffed = sniffPastedImage(bytes);
+  if (sniffed && PASTE_IMAGE_TYPES.has(sniffed)) {
+    if (file.type === sniffed && file.name) return file;
+    return new File([file], file.name || `print-${Date.now()}.${imageExtension(sniffed)}`, { type: sniffed });
+  }
+  if (file.type && file.type.startsWith('image/')) return imageFileAsPng(file);
+  return null;
+}
+
+async function openPastedImage(clipboard) {
+  const raw = clipboardImageFile(clipboard);
+  if (!raw) return;
+  if (!state.activeId) {
+    toast('Abra uma conversa para colar a imagem.');
+    return;
+  }
+  try {
+    const file = await preparePastedImage(raw);
+    if (!file) {
+      toast('Não foi possível ler a imagem colada.', 'error');
+      return;
+    }
+    if (file.size > MAX_PASTE_IMAGE) {
+      toast('A imagem ultrapassa 10 MB.', 'error');
+      return;
+    }
+    openImageComposer(file);
+  } catch {
+    toast('Não foi possível ler a imagem colada.', 'error');
+  }
+}
+
 function openImageComposer(file) {
   openSheet('Enviar foto', (sheet, close) => {
     const preview = document.createElement('div');
@@ -1257,6 +1349,12 @@ document.getElementById('file-image').addEventListener('change', (event) => {
   const file = event.target.files[0];
   event.target.value = '';
   if (file) openImageComposer(file);
+});
+document.addEventListener('paste', (event) => {
+  if (!clipboardImageFile(event.clipboardData)) return;
+  if (event.target instanceof Element && event.target.closest('.modal-backdrop')) return;
+  event.preventDefault();
+  openPastedImage(event.clipboardData);
 });
 document.getElementById('btn-mic').addEventListener('click', () => {
   if (!state.activeId) return;

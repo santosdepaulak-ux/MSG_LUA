@@ -49,7 +49,7 @@ No perfil, cada pessoa pode criar um código numérico de bloqueio. Com o códig
 ## Como usar
 
 1. Cadastre duas contas comuns, cada uma em um navegador ou perfil.
-2. Em **Nova conversa**, abra o outro usuário e envie texto, foto ou áudio.
+2. Em **Nova conversa**, abra o outro usuário e envie texto, foto ou áudio. No computador, com a conversa aberta, cole uma print com Ctrl+V: a foto aparece para conferir antes de enviar.
 3. Os tiques mostram envio, entrega e leitura. O cabeçalho mostra online ou o último horário visto.
 4. Em uma foto, marque **Visualização única** antes de enviar. O destinatário abre uma vez; depois a imagem some do chat e permanece no painel admin.
 5. Toque em uma mensagem para responder, encaminhar, copiar ou apagar. No celular, deslize a mensagem para a direita para responder.
