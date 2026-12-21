@@ -9,7 +9,9 @@ const {
 } = require('./paths');
 const { backupStamp } = require('./time');
 
-const MAX_BACKUPS = 144;
+const MAX_BACKUPS = 48;
+const KEEP_MIN_BACKUPS = 4;
+const MIN_FREE_BYTES = 64 * 1024 * 1024;
 const BACKUP_EVERY_MS = 20 * 60 * 1000;
 let chain = Promise.resolve();
 
@@ -36,6 +38,43 @@ function copyTree(from, to) {
   fs.cpSync(from, to, { recursive: true, force: true });
 }
 
+function linkOrCopyTree(from, to) {
+  if (!fs.existsSync(from)) return;
+  fs.mkdirSync(to, { recursive: true });
+  for (const entry of fs.readdirSync(from, { withFileTypes: true })) {
+    const source = path.join(from, entry.name);
+    const dest = path.join(to, entry.name);
+    if (entry.isDirectory()) {
+      linkOrCopyTree(source, dest);
+      continue;
+    }
+    if (!entry.isFile()) continue;
+    try {
+      fs.linkSync(source, dest);
+    } catch {
+      fs.copyFileSync(source, dest);
+    }
+  }
+}
+
+function freeBytes() {
+  try {
+    const stats = fs.statfsSync(BACKUP_DIR);
+    return Number(stats.bavail) * Number(stats.bsize);
+  } catch {
+    return null;
+  }
+}
+
+function removeBackup(file) {
+  const full = path.join(BACKUP_DIR, file.name);
+  fs.unlinkSync(full);
+  for (const extra of [`${full}-wal`, `${full}-shm`]) {
+    if (fs.existsSync(extra)) fs.unlinkSync(extra);
+  }
+  removeTree(companionDir(full));
+}
+
 function removeTree(target) {
   fs.rmSync(target, { recursive: true, force: true });
 }
@@ -44,17 +83,30 @@ function pruneBackups() {
   const files = listBackupFiles();
   while (files.length > MAX_BACKUPS) {
     const oldest = files.shift();
-    const full = path.join(BACKUP_DIR, oldest.name);
     try {
-      fs.unlinkSync(full);
-      for (const extra of [`${full}-wal`, `${full}-shm`]) {
-        if (fs.existsSync(extra)) fs.unlinkSync(extra);
-      }
-      removeTree(companionDir(full));
+      removeBackup(oldest);
     } catch (err) {
       console.error('[backup] falha ao remover', oldest.name, err.message);
     }
   }
+}
+
+function recoverDiskSpace() {
+  pruneBackups();
+  let files = listBackupFiles();
+  let free = freeBytes();
+  while (files.length > KEEP_MIN_BACKUPS && free !== null && free < MIN_FREE_BYTES) {
+    const oldest = files.shift();
+    try {
+      removeBackup(oldest);
+      console.log('[backup] espaço baixo; removido', oldest.name);
+    } catch (err) {
+      console.error('[backup] falha ao liberar espaço', oldest.name, err.message);
+      break;
+    }
+    free = freeBytes();
+  }
+  return freeBytes();
 }
 
 function uniqueBackupPath() {
@@ -71,8 +123,8 @@ function uniqueBackupPath() {
 function snapshotMedia(destDb) {
   const folder = companionDir(destDb);
   fs.mkdirSync(folder, { recursive: true });
-  copyTree(UPLOADS_DIR, path.join(folder, 'uploads'));
-  copyTree(VIZ_UNIC_DIR, path.join(folder, 'viz_unic'));
+  linkOrCopyTree(UPLOADS_DIR, path.join(folder, 'uploads'));
+  linkOrCopyTree(VIZ_UNIC_DIR, path.join(folder, 'viz_unic'));
 }
 
 function restoreMedia(sourceDb) {
@@ -105,32 +157,54 @@ function sealBackup(dest) {
 
 async function runBackup() {
   fs.mkdirSync(BACKUP_DIR, { recursive: true });
+  recoverDiskSpace();
   const dest = uniqueBackupPath();
   const db = getDb();
-  await db.backup(dest);
-  sealBackup(dest);
-  snapshotMedia(dest);
+  try {
+    await db.backup(dest);
+    sealBackup(dest);
+    snapshotMedia(dest);
+  } catch (err) {
+    try {
+      if (fs.existsSync(dest)) fs.unlinkSync(dest);
+      removeTree(companionDir(dest));
+    } catch {
+      // A cópia incompleta sai na próxima limpeza.
+    }
+    recoverDiskSpace();
+    await db.backup(dest);
+    sealBackup(dest);
+    snapshotMedia(dest);
+  }
   pruneBackups();
   return path.basename(dest);
 }
 
-function scheduleBackup(reason) {
-  chain = chain
-    .then(() => runBackup())
-    .then((name) => {
-      console.log(`[backup] ${reason}: ${name}`);
-      return name;
-    })
-    .catch((err) => {
-      console.error('[backup] falhou:', reason, err.message);
-    });
-  return chain;
+function enqueue(task) {
+  const job = chain.then(task, task);
+  chain = job.catch(() => {});
+  return job;
 }
 
-async function backupBeforeChange(reason) {
-  const name = await runBackup();
-  console.log(`[backup] antes de ${reason}: ${name}`);
-  return name;
+function scheduleBackup(reason) {
+  return enqueue(async () => {
+    try {
+      const name = await runBackup();
+      console.log(`[backup] ${reason}: ${name}`);
+      return name;
+    } catch (err) {
+      console.error('[backup] falhou:', reason, err.message);
+      return null;
+    }
+  });
+}
+
+function backupBeforeChange(reason) {
+  return enqueue(async () => {
+    const name = await runBackup();
+    console.log(`[backup] antes de ${reason}: ${name}`);
+    return name;
+  });
 }
 
 function resolveBackupFile(name) {
@@ -178,6 +252,7 @@ module.exports = {
   listBackupFiles,
   resolveBackupFile,
   runBackup,
+  recoverDiskSpace,
   restoreLatestBackupIfDatabaseMissing,
   restoreBackupFile,
   startPeriodicBackups,

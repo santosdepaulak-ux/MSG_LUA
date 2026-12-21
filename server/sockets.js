@@ -117,7 +117,12 @@ function attachSockets(io) {
 
     socket.on('message:send', async (payload, ack) => {
       try {
-        await backupBeforeChange('mensagem');
+        try {
+          await backupBeforeChange('mensagem');
+        } catch (err) {
+          console.error('[socket] backup antes da mensagem', err);
+          require('./backup').recoverDiskSpace();
+        }
         const chatId = Number(payload && payload.chatId);
         const content = String((payload && payload.content) || '').replace(/\r\n/g, '\n').trim();
         if (!chatService.isMember(chatId, userId)) {
@@ -128,13 +133,26 @@ function attachSockets(io) {
           if (typeof ack === 'function') ack({ error: 'Escreva uma mensagem de até 4000 caracteres.' });
           return;
         }
-        const message = chatService.insertMessage({
-          chatId,
-          senderId: userId,
-          type: 'text',
-          content,
-          replyToId: payload && payload.replyToId,
-        });
+        let message;
+        try {
+          message = chatService.insertMessage({
+            chatId,
+            senderId: userId,
+            type: 'text',
+            content,
+            replyToId: payload && payload.replyToId,
+          });
+        } catch (err) {
+          console.error('[socket] gravar mensagem', err);
+          require('./backup').recoverDiskSpace();
+          message = chatService.insertMessage({
+            chatId,
+            senderId: userId,
+            type: 'text',
+            content,
+            replyToId: payload && payload.replyToId,
+          });
+        }
         scheduleBackup('mensagem');
         broadcastMessage(io, message);
         const serialized = chatService.serializeMessage(message, userId);

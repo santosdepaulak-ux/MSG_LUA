@@ -271,6 +271,7 @@ function seedAdmin(database) {
 async function openDatabase() {
   ensureFolders();
   const backup = require('./backup');
+  backup.recoverDiskSpace();
   backup.restoreLatestBackupIfDatabaseMissing();
   const fresh = !fs.existsSync(DB_PATH);
   db = new Database(DB_PATH);

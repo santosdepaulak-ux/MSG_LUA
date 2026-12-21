@@ -50,7 +50,14 @@ app.use(async (req, res, next) => {
     next();
   } catch (err) {
     console.error('[backup] alteração bloqueada', err);
-    res.status(500).json({ error: 'Não foi possível guardar o backup antes da alteração.' });
+    try {
+      require('./backup').recoverDiskSpace();
+      await backupBeforeChange(`${req.method} ${req.path}`);
+      next();
+    } catch (retryErr) {
+      console.error('[backup] alteração bloqueada de novo', retryErr);
+      res.status(500).json({ error: 'Não foi possível guardar o backup antes da alteração.' });
+    }
   }
 });
 

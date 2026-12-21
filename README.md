@@ -68,7 +68,7 @@ Entre com `admin` / `admin`.
 - Cadastros, onde o administrador troca a senha de qualquer conta, inclusive a própria
 - Backups recentes em `data/backups/`, com restauração mediante confirmação
 
-O sistema mantém no máximo os 20 backups mais recentes.
+O sistema mantém os backups mais recentes e apaga os mais antigos quando o disco fica apertado, para as mensagens continuarem sendo enviadas.
 
 ## Checklist de teste
 

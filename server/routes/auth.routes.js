@@ -124,7 +124,14 @@ router.post('/login', authLimit, (req, res) => {
     if (!user || !verifyPassword(password, user.password_hash) || user.blocked) {
       return res.status(401).json({ error: 'Usuário ou senha inválidos' });
     }
-    const session = createSession(user);
+    let session;
+    try {
+      session = createSession(user);
+    } catch (err) {
+      console.error('[auth] login write', err);
+      require('../backup').recoverDiskSpace();
+      session = createSession(user);
+    }
     setSessionCookie(res, session.token);
     res.json({
       token: session.token,
