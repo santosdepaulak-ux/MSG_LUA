@@ -65,9 +65,38 @@ async function resolveStep(fields, inputs) {
   await api('/api/auth/unlock', { method: 'POST', json: { code: inputs[0].value } });
 }
 
+const OPEN_KEY = 'lua_app_open';
+
+function appSessionOpen() {
+  try {
+    return sessionStorage.getItem(OPEN_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+function markAppSessionOpen() {
+  try {
+    sessionStorage.setItem(OPEN_KEY, '1');
+  } catch {
+    // Sem sessionStorage, o próximo carregamento pede a chave de novo.
+  }
+}
+
+function clearAppSession() {
+  try {
+    sessionStorage.removeItem(OPEN_KEY);
+  } catch {
+    // O bloqueio no servidor continua valendo.
+  }
+}
+
 export async function ensureAppOpen() {
   let me;
   try {
+    if (!appSessionOpen()) {
+      await api('/api/auth/relock', { method: 'POST', json: {} });
+    }
     me = rememberSession(await api('/api/auth/me'));
   } catch {
     setToken(null);
@@ -86,20 +115,12 @@ export async function ensureAppOpen() {
     ], 'Desbloquear');
     me = rememberSession(await api('/api/auth/me'));
   }
+  markAppSessionOpen();
   return me;
 }
 
-export function watchAppLock() {
-  let wasHidden = false;
-  document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'hidden') {
-      wasHidden = true;
-      api('/api/auth/relock', { method: 'POST', json: {} }).catch(() => {});
-      return;
-    }
-    if (wasHidden) location.reload();
-  });
-  window.addEventListener('pageshow', (event) => {
-    if (event.persisted) location.reload();
-  });
+export async function lockApp() {
+  clearAppSession();
+  await api('/api/auth/relock', { method: 'POST', json: {} });
+  return ensureAppOpen();
 }

@@ -6,7 +6,7 @@ import {
   ensureNotificationPermission, notifyMessage, playNotifySound, enableNativeNotifications, addToHomeScreen,
 } from './notifications.js';
 import { createRecorder, renderAudioPlayer } from './audio.js';
-import { ensureAppOpen, watchAppLock } from './gate.js';
+import { ensureAppOpen, lockApp } from './gate.js';
 
 const state = {
   me: null,
@@ -60,7 +60,6 @@ async function boot() {
     renderMe();
     await refreshChats();
     connect();
-    watchAppLock();
     await ensureNotificationPermission();
     const wanted = Number(new URLSearchParams(location.search).get('chat'));
     if (wanted) openChat(wanted);
@@ -1193,6 +1192,33 @@ els.search.addEventListener('input', renderChatList);
 document.getElementById('btn-new').addEventListener('click', () => openDirectory().catch((err) => toast(err.message, 'error')));
 document.getElementById('btn-group').addEventListener('click', () => openGroupCreator().catch((err) => toast(err.message, 'error')));
 document.getElementById('btn-profile').addEventListener('click', () => openProfile().catch((err) => toast(err.message, 'error')));
+
+async function lockFromButton() {
+  if (state.socket) {
+    state.socket.disconnect();
+    state.socket = null;
+  }
+  try {
+    const me = await lockApp();
+    if (!me) return;
+    state.me = me.user;
+    state.settings = me.settings;
+    applyTheme(me.settings.theme);
+    renderMe();
+    connect();
+    await refreshChats();
+    if (state.activeId) await openChat(state.activeId);
+  } catch (err) {
+    toast(err.message, 'error');
+  }
+}
+
+document.getElementById('btn-lock-app').addEventListener('click', () => {
+  lockFromButton();
+});
+document.getElementById('btn-lock-chat').addEventListener('click', () => {
+  lockFromButton();
+});
 document.getElementById('btn-members').addEventListener('click', openMembers);
 document.getElementById('btn-back').addEventListener('click', () => {
   els.shell.classList.remove('chat-open');

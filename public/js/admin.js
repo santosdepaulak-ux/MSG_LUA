@@ -1,5 +1,5 @@
 import { api, getToken, setToken, toast, mediaUrl, formatDateTime, renderAvatar, restoreSession } from './api.js';
-import { ensureAppOpen, watchAppLock } from './gate.js';
+import { ensureAppOpen, lockApp } from './gate.js';
 
 const tabs = {
   media: document.getElementById('tab-media'),
@@ -21,7 +21,6 @@ async function boot() {
       location.replace('/app');
       return;
     }
-    watchAppLock();
     await loadMedia();
   } catch {
     setToken(null);
@@ -378,6 +377,15 @@ async function loadCadastros() {
     tabs.cadastros.textContent = err.message;
   }
 }
+
+document.getElementById('btn-lock-app').addEventListener('click', async () => {
+  try {
+    const me = await lockApp();
+    if (me) await loadMedia();
+  } catch (err) {
+    toast(err.message, 'error');
+  }
+});
 
 document.getElementById('btn-lock').addEventListener('click', () => {
   const backdrop = document.createElement('div');

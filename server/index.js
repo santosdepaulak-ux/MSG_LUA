@@ -93,18 +93,10 @@ app.get(['/', '/registrar'], (req, res) => {
   res.sendFile(path.join(PUBLIC_DIR, 'index.html'));
 });
 
-function relockSession(loaded) {
-  if (!loaded) return;
-  require('./db').getDb()
-    .prepare('UPDATE sessions SET key_ok = 0, lock_ok = 0 WHERE token = ?')
-    .run(loaded.token);
-}
-
 app.get('/app', (req, res) => {
   const loaded = pageUser(req);
   if (!loaded) return res.redirect('/');
   if (loaded.user.role === 'admin') return res.redirect('/admin');
-  relockSession(loaded);
   res.sendFile(path.join(PUBLIC_DIR, 'app.html'));
 });
 
@@ -112,7 +104,6 @@ app.get('/admin', (req, res) => {
   const loaded = pageUser(req);
   if (!loaded) return res.redirect('/');
   if (loaded.user.role !== 'admin') return res.redirect('/app');
-  relockSession(loaded);
   res.sendFile(path.join(PUBLIC_DIR, 'admin.html'));
 });
 

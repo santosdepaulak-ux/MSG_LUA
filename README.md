@@ -73,7 +73,7 @@ O sistema mantém os backups mais recentes e apaga os mais antigos quando o disc
 ## Checklist de teste
 
 1. `npm install` e `npm start` sobem o app em `http://localhost:3000`. A primeira execução cria o banco, as pastas e o usuário `admin`.
-2. O cadastro só conclui com a chave `LUA`. Senha errada mostra “Usuário ou senha inválidos”. Depois da senha, a chave `LUA` é pedida de novo para abrir o app. A sessão continua após atualizar a página, e a chave volta a ser pedida.
+2. O cadastro só conclui com a chave `LUA`. Senha errada mostra “Usuário ou senha inválidos”. Depois da senha, a chave `LUA` abre o app. Minimizar ou trocar de tela não pede a chave de novo. A chave volta só ao fechar o app por completo ou ao tocar em Bloquear, no topo da tela.
 3. `admin` / `admin` abre `/admin` depois da chave. O admin não aparece na lista de contatos e não tem chat. Na aba Cadastros ele troca senhas.
 4. Duas contas trocam texto, imagem e áudio em tempo real, com tiques e presença.
 5. “Apagar para todos” troca a bolha por “Mensagem apagada” nos dois lados, e o original aparece no painel. “Apagar para mim” esconde só para quem apagou.

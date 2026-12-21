@@ -39,6 +39,15 @@
 }
 .icon-btn:hover { background: rgba(255, 255, 255, 0.16); }
 .icon-btn svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.8; }
+.lock-btn {
+  border: 0;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.14);
+  color: inherit;
+  padding: 8px 10px;
+  font-size: 12px;
+  white-space: nowrap;
+}
 .search {
   padding: 10px 12px;
   border-bottom: 1px solid var(--line);
