@@ -13,6 +13,7 @@
   <link rel="stylesheet" href="/css/tema.css" />
   <link rel="stylesheet" href="/css/app.css" />
   <link rel="stylesheet" href="/css/moments.css" />
+  <link rel="stylesheet" href="/css/motion.css" />
 </head>
 <body>
   <div class="app-shell" id="shell">
@@ -46,7 +47,7 @@
       <div class="empty-chat" id="empty-chat">
         <img src="/assets/logo.png" alt="Panda pescando a lua" />
         <h2>Escolha uma conversa</h2>
-        <p>Abra um contato ou crie um grupo. A primeira mensagem fica guardada mesmo se o servidor reiniciar.</p>
+        <p>Toque em alguém e diga oi. Tudo fica guardado aqui — áudios, figurinhas e aquele link que você sempre perde.</p>
       </div>
       <div id="active-chat" class="hidden" style="display:flex;flex-direction:column;height:100%;">
         <header class="topbar">
@@ -66,6 +67,9 @@
           </button>
           <button class="icon-btn" id="btn-mute" title="Silenciar" aria-label="Silenciar">
             <svg viewBox="0 0 24 24"><path d="M6 9v6h3l4 3V6L9 9H6z"/><path d="M16 9l5 6M21 9l-5 6"/></svg>
+          </button>
+          <button class="icon-btn" id="btn-chat-more" title="Mais opções" aria-label="Mais opções da conversa">
+            <svg viewBox="0 0 24 24"><circle cx="12" cy="5" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="12" cy="19" r="1.5"/></svg>
           </button>
           <button class="icon-btn hidden" id="btn-members" title="Membros" aria-label="Membros">
             <svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="3"/><path d="M3 19c1-3 3.2-4.5 6-4.5S14 16 15 19"/><circle cx="17" cy="9" r="2.4"/><path d="M16 19c.4-1.6 1.4-2.8 3-3.4"/></svg>
@@ -96,8 +100,8 @@
           </button>
           <input id="file-image" class="sr-only" type="file" accept="image/jpeg,image/png,image/webp,image/gif" />
           <input id="file-sticker" class="sr-only" type="file" accept="image/jpeg,image/png,image/webp,image/gif" />
-          <textarea id="text" rows="1" placeholder="Mensagem"></textarea>
-          <button class="icon-btn" type="button" id="btn-mic" aria-label="Gravar áudio">
+          <textarea id="text" rows="1" placeholder="Escreva algo…"></textarea>
+          <button class="icon-btn btn-mic-hold" type="button" id="btn-mic" aria-label="Segure para gravar áudio" title="Segure para gravar">
             <svg viewBox="0 0 24 24"><rect x="9" y="4" width="6" height="10" rx="3"/><path d="M6 11a6 6 0 0 0 12 0M12 17v3"/></svg>
           </button>
           <button class="send-btn" type="submit" aria-label="Enviar">

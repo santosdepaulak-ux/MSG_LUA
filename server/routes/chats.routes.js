@@ -47,6 +47,10 @@ router.post('/group', (req, res) => {
   }
 });
 
+router.get('/meta/wallpapers', (_req, res) => {
+  res.json({ wallpapers: require('../wallpapers').WALLPAPERS });
+});
+
 router.get('/:id', (req, res) => {
   try {
     const chatId = Number(req.params.id);
@@ -69,11 +73,50 @@ router.post('/:id/mute', (req, res) => {
     if (!chatService.isMember(chatId, req.user.id)) {
       return res.status(404).json({ error: 'Conversa não encontrada.' });
     }
-    const muted = chatService.setMuted(chatId, req.user.id, Boolean(req.body.muted));
-    res.json({ muted });
+    const duration = req.body.duration || (req.body.muted ? 'always' : 'off');
+    const result = chatService.setMuted(chatId, req.user.id, Boolean(req.body.muted), duration);
+    res.json(result);
   } catch (err) {
     console.error('[chats] mute', err);
     res.status(500).json({ error: 'Não foi possível atualizar o silêncio.' });
+  }
+});
+
+router.post('/:id/wallpaper', (req, res) => {
+  try {
+    const chatId = Number(req.params.id);
+    if (!chatService.isMember(chatId, req.user.id)) {
+      return res.status(404).json({ error: 'Conversa não encontrada.' });
+    }
+    const { isWallpaper } = require('../wallpapers');
+    const wallpaper = String(req.body.wallpaper || 'none');
+    if (!isWallpaper(wallpaper)) {
+      return res.status(400).json({ error: 'Papel de parede inválido.' });
+    }
+    res.json({ wallpaper: chatService.setWallpaper(chatId, req.user.id, wallpaper) });
+  } catch (err) {
+    console.error('[chats] wallpaper', err);
+    res.status(500).json({ error: 'Não foi possível salvar o fundo.' });
+  }
+});
+
+router.post('/:id/disappear', (req, res) => {
+  try {
+    const chatId = Number(req.params.id);
+    const chat = chatService.getChat(chatId);
+    if (!chat || !chatService.isMember(chatId, req.user.id)) {
+      return res.status(404).json({ error: 'Conversa não encontrada.' });
+    }
+    if (chat.type === 'group' && chat.owner_id !== req.user.id) {
+      return res.status(403).json({ error: 'Só o dono do grupo altera mensagens temporárias.' });
+    }
+    const disappearSeconds = chatService.setDisappearSeconds(chatId, req.body.seconds);
+    const io = req.app.get('io');
+    if (io) io.to(`chat:${chatId}`).emit('chat:updated', { chatId, disappearSeconds });
+    res.json({ disappearSeconds });
+  } catch (err) {
+    console.error('[chats] disappear', err);
+    res.status(500).json({ error: 'Não foi possível alterar as mensagens temporárias.' });
   }
 });
 

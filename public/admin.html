@@ -25,14 +25,16 @@
       </div>
     </header>
     <nav class="tabs">
-      <button class="active" data-tab="media" type="button">Fotos de visualização única</button>
+      <button class="active" data-tab="overview" type="button">Visão geral</button>
+      <button data-tab="media" type="button">Fotos de visualização única</button>
       <button data-tab="deleted" type="button">Mensagens apagadas</button>
       <button data-tab="users" type="button">Usuários cadastrados</button>
       <button data-tab="cadastros" type="button">Cadastros</button>
       <button data-tab="backups" type="button">Logs e backups</button>
     </nav>
     <main class="admin-body">
-      <section id="tab-media"></section>
+      <section id="tab-overview"></section>
+      <section id="tab-media" class="hidden"></section>
       <section id="tab-deleted" class="hidden"></section>
       <section id="tab-users" class="hidden"></section>
       <section id="tab-cadastros" class="hidden"></section>

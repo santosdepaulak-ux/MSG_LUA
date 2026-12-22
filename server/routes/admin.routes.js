@@ -24,6 +24,82 @@ function sendStream(res, filePath, mime, downloadName) {
   fs.createReadStream(filePath).pipe(res);
 }
 
+router.get('/overview', (req, res) => {
+  try {
+    const db = getDb();
+    const users = db.prepare('SELECT COUNT(*) AS n FROM users WHERE role = ?').get('user').n;
+    const online = db.prepare('SELECT COUNT(*) AS n FROM users WHERE role = ? AND online = 1').get('user').n;
+    const chats = db.prepare('SELECT COUNT(*) AS n FROM chats').get().n;
+    const messages = db.prepare('SELECT COUNT(*) AS n FROM messages WHERE deleted_for_all = 0').get().n;
+    const media = db
+      .prepare(
+        `SELECT COUNT(*) AS n FROM messages
+         WHERE deleted_for_all = 0 AND type IN ('image','video','audio','file','sticker')`
+      )
+      .get().n;
+    const sessions = db.prepare('SELECT COUNT(*) AS n FROM sessions').get().n;
+    const disappearing = db
+      .prepare('SELECT COUNT(*) AS n FROM messages WHERE expires_at IS NOT NULL AND deleted_for_all = 0')
+      .get().n;
+    const lastMessages = db
+      .prepare(
+        `SELECT m.id, m.type, m.created_at, m.chat_id, u.display_name, u.username, c.type AS chat_type, c.title
+         FROM messages m
+         JOIN users u ON u.id = m.sender_id
+         JOIN chats c ON c.id = m.chat_id
+         WHERE m.deleted_for_all = 0
+         ORDER BY m.id DESC
+         LIMIT 12`
+      )
+      .all()
+      .map((row) => ({
+        id: row.id,
+        type: row.type,
+        createdAt: row.created_at,
+        chatId: row.chat_id,
+        chatLabel: row.chat_type === 'group' ? row.title || 'Grupo' : row.display_name || row.username,
+        sender: row.display_name || row.username,
+      }));
+    const dataDir = path.join(__dirname, '..', '..', 'data');
+    let diskBytes = 0;
+    function walk(dir) {
+      if (!fs.existsSync(dir)) return;
+      for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+        const full = path.join(dir, entry.name);
+        if (entry.isDirectory()) walk(full);
+        else {
+          try {
+            diskBytes += fs.statSync(full).size;
+          } catch {
+            /* ignore */
+          }
+        }
+      }
+    }
+    walk(dataDir);
+    const backups = listBackupFiles();
+    res.json({
+      overview: {
+        users,
+        online,
+        chats,
+        messages,
+        media,
+        sessions,
+        disappearing,
+        diskBytes,
+        backupCount: backups.length,
+        latestBackup: backups.length ? backups[backups.length - 1] : null,
+        lastMessages,
+        generatedAt: new Date().toISOString(),
+      },
+    });
+  } catch (err) {
+    console.error('[admin] overview', err);
+    res.status(500).json({ error: 'Não foi possível montar o painel.' });
+  }
+});
+
 router.get('/single-view', (req, res) => {
   try {
     const rows = getDb()

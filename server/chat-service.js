@@ -174,7 +174,7 @@ function listChatsForUser(userId) {
   const db = getDb();
   const rows = db
     .prepare(
-      `SELECT c.*, m.muted_until, m.last_read_at
+      `SELECT c.*, m.muted_until, m.last_read_at, m.wallpaper
        FROM chat_members m
        JOIN chats c ON c.id = m.chat_id
        WHERE m.user_id = ?
@@ -219,7 +219,9 @@ function listChatsForUser(userId) {
       memberCount: members.length,
       onlineCount,
       muted,
-      mutedUntil: chat.muted_until,
+      mutedUntil: muted ? chat.muted_until : null,
+      wallpaper: chat.wallpaper || 'none',
+      disappearSeconds: Number(chat.disappear_seconds) || 0,
       unread: unreadCount(chat.id, userId, chat.last_read_at),
       lastMessage: last
         ? {
@@ -274,6 +276,14 @@ function serializeMessage(message, viewerId) {
   }
 
   const deletedForAll = Boolean(message.deleted_for_all);
+  let linkPreview = null;
+  if (!deletedForAll && message.link_preview) {
+    try {
+      linkPreview = JSON.parse(message.link_preview);
+    } catch {
+      linkPreview = null;
+    }
+  }
   return {
     id: message.id,
     chatId: message.chat_id,
@@ -287,6 +297,8 @@ function serializeMessage(message, viewerId) {
     durationMs: message.duration_ms,
     createdAt: message.created_at,
     editedAt: deletedForAll ? null : message.edited_at || null,
+    expiresAt: deletedForAll ? null : message.expires_at || null,
+    linkPreview,
     deletedForAll,
     forwarded: Boolean(message.forwarded),
     replyTo: replyPreview(message.reply_to_id),
@@ -312,7 +324,39 @@ function safeJson(value) {
   }
 }
 
+function purgeExpiredMessages(chatId) {
+  const db = getDb();
+  const stamp = nowIso();
+  const rows = chatId
+    ? db
+      .prepare(
+        `SELECT * FROM messages
+         WHERE chat_id = ?
+           AND expires_at IS NOT NULL
+           AND expires_at <= ?
+           AND deleted_for_all = 0`
+      )
+      .all(chatId, stamp)
+    : db
+      .prepare(
+        `SELECT * FROM messages
+         WHERE expires_at IS NOT NULL
+           AND expires_at <= ?
+           AND deleted_for_all = 0`
+      )
+      .all(stamp);
+  rows.forEach((row) => {
+    try {
+      deleteForAll(row, row.sender_id);
+    } catch (err) {
+      console.error('[chat] expire', err.message);
+    }
+  });
+  return rows.map((row) => ({ chatId: row.chat_id, messageId: row.id }));
+}
+
 function listMessages(chatId, viewerId, beforeId, limit = 80) {
+  purgeExpiredMessages(chatId);
   const db = getDb();
   const take = Math.min(Math.max(Number(limit) || 80, 1), 150);
   let rows;
@@ -439,10 +483,11 @@ function replyPreview(replyToId) {
   };
 }
 
-function insertMessage({ chatId, senderId, type, content, attachmentPath, durationMs, singleView, replyToId, forwarded }) {
+function insertMessage({ chatId, senderId, type, content, attachmentPath, durationMs, singleView, replyToId, forwarded, linkPreview, expiresAt }) {
   const db = getDb();
   const created = nowIso();
   const members = memberIds(chatId);
+  const chat = getChat(chatId);
   let replyId = null;
   if (replyToId) {
     const original = db.prepare('SELECT * FROM messages WHERE id = ? AND chat_id = ?').get(Number(replyToId), chatId);
@@ -453,11 +498,17 @@ function insertMessage({ chatId, senderId, type, content, attachmentPath, durati
     }
     replyId = original.id;
   }
+  let expire = expiresAt || null;
+  const seconds = Number(chat && chat.disappear_seconds) || 0;
+  if (!expire && seconds > 0 && type !== 'single_view_photo') {
+    expire = new Date(Date.now() + seconds * 1000).toISOString();
+  }
+  const previewJson = linkPreview ? JSON.stringify(linkPreview) : null;
   const messageId = withTransaction(() => {
     const info = db
       .prepare(
-        `INSERT INTO messages (chat_id, sender_id, type, content, attachment_path, duration_ms, reply_to_id, forwarded, created_at, deleted_for_all)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0)`
+        `INSERT INTO messages (chat_id, sender_id, type, content, attachment_path, duration_ms, reply_to_id, forwarded, created_at, deleted_for_all, expires_at, link_preview)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?)`
       )
       .run(
         chatId,
@@ -468,7 +519,9 @@ function insertMessage({ chatId, senderId, type, content, attachmentPath, durati
         durationMs || null,
         replyId,
         forwarded ? 1 : 0,
-        created
+        created,
+        expire,
+        previewJson
       );
     const id = info.lastInsertRowid;
     const receipt = db.prepare(
@@ -594,12 +647,40 @@ function deleteForMe(message, actorId) {
   });
 }
 
-function setMuted(chatId, userId, muted) {
-  const until = muted ? '9999-12-31T23:59:59.000Z' : null;
+function setMuted(chatId, userId, muted, duration) {
+  let until = null;
+  if (muted || duration) {
+    const mode = String(duration || (muted ? 'always' : 'off'));
+    if (mode === '8h') until = new Date(Date.now() + 8 * 60 * 60 * 1000).toISOString();
+    else if (mode === '1d') until = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString();
+    else if (mode === 'always' || muted) until = '9999-12-31T23:59:59.000Z';
+    else until = null;
+  }
   getDb()
     .prepare('UPDATE chat_members SET muted_until = ? WHERE chat_id = ? AND user_id = ?')
     .run(until, chatId, userId);
-  return Boolean(muted);
+  return { muted: Boolean(until && until > nowIso()), mutedUntil: until };
+}
+
+function setWallpaper(chatId, userId, wallpaper) {
+  getDb()
+    .prepare('UPDATE chat_members SET wallpaper = ? WHERE chat_id = ? AND user_id = ?')
+    .run(wallpaper, chatId, userId);
+  return wallpaper;
+}
+
+function setDisappearSeconds(chatId, seconds) {
+  const allowed = [0, 30, 3600, 86400, 604800];
+  const value = allowed.includes(Number(seconds)) ? Number(seconds) : 0;
+  getDb().prepare('UPDATE chats SET disappear_seconds = ? WHERE id = ?').run(value, chatId);
+  return value;
+}
+
+function setLinkPreview(messageId, preview) {
+  getDb()
+    .prepare('UPDATE messages SET link_preview = ? WHERE id = ?')
+    .run(preview ? JSON.stringify(preview) : null, messageId);
+  return getDb().prepare('SELECT * FROM messages WHERE id = ?').get(messageId);
 }
 
 function isMuted(chatId, userId) {
@@ -699,6 +780,10 @@ module.exports = {
   deleteForMe,
   setMuted,
   isMuted,
+  setWallpaper,
+  setDisappearSeconds,
+  setLinkPreview,
+  purgeExpiredMessages,
   addGroupMembers,
   removeGroupMember,
   markSingleViewSeen,

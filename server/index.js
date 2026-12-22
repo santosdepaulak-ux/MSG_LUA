@@ -6,7 +6,7 @@ const { openDatabase, getJwtSecret, ensureFolders } = require('./db');
 const { parseCookies, loadUserFromToken, readToken } = require('./auth');
 const { blockCrossSiteWrites, securityHeaders } = require('./security');
 const { PUBLIC_DIR } = require('./paths');
-const { attachSockets, broadcastMessage } = require('./sockets');
+const { attachSockets, broadcastMessage, enrichLinkPreview, purgeAndBroadcastExpired } = require('./sockets');
 const { backupBeforeChange, startPeriodicBackups, runBackup } = require('./backup');
 const { closeDatabase } = require('./db');
 const authRoutes = require('./routes/auth.routes');
@@ -24,7 +24,11 @@ const io = new Server(server, {
 });
 
 app.set('io', io);
-app.set('broadcastMessage', (message) => broadcastMessage(io, message));
+app.set('broadcastMessage', (message) => {
+  broadcastMessage(io, message);
+  void enrichLinkPreview(io, message);
+});
+app.set('purgeExpired', () => purgeAndBroadcastExpired(io));
 app.disable('x-powered-by');
 app.set('trust proxy', 1);
 
@@ -142,6 +146,7 @@ async function start() {
   require('./push').loadVapid();
   attachSockets(io);
   startPeriodicBackups();
+  setInterval(() => purgeAndBroadcastExpired(io), 30 * 1000);
   server.listen(PORT, '0.0.0.0', () => {
     console.log(`Lua mensagens em http://localhost:${PORT}`);
   });

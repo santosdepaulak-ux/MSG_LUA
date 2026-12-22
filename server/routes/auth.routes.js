@@ -6,6 +6,9 @@ const {
   verifyPassword,
   createSession,
   destroySession,
+  listSessions,
+  revokeSession,
+  touchSession,
   publicUser,
   setSessionCookie,
   clearSessionCookie,
@@ -101,7 +104,7 @@ router.post('/register', authLimit, (req, res) => {
     });
 
     const user = db.prepare('SELECT * FROM users WHERE id = ?').get(userId);
-    const session = createSession(user);
+    const session = createSession(user, { userAgent: req.get('user-agent') });
     setSessionCookie(res, session.token);
     scheduleBackup('novo usuário');
     res.status(201).json({
@@ -126,11 +129,11 @@ router.post('/login', authLimit, (req, res) => {
     }
     let session;
     try {
-      session = createSession(user);
+      session = createSession(user, { userAgent: req.get('user-agent') });
     } catch (err) {
       console.error('[auth] login write', err);
       require('../backup').recoverDiskSpace();
-      session = createSession(user);
+      session = createSession(user, { userAgent: req.get('user-agent') });
     }
     setSessionCookie(res, session.token);
     res.json({
@@ -255,9 +258,41 @@ router.post('/push-subscribe', requireUnlocked, (req, res) => {
   }
 });
 
+router.get('/sessions', requireUnlocked, (req, res) => {
+  try {
+    touchSession(req.token);
+    const sessions = listSessions(req.user.id, req.token).map((item) => ({
+      id: item.id,
+      current: item.current,
+      label: item.label,
+      createdAt: item.createdAt,
+      lastSeenAt: item.lastSeenAt,
+      expiresAt: item.expiresAt,
+      token: item.current ? undefined : item.token,
+    }));
+    res.json({ sessions });
+  } catch (err) {
+    console.error('[auth] sessions', err);
+    res.status(500).json({ error: 'Não foi possível listar as sessões.' });
+  }
+});
+
+router.delete('/sessions/:token', requireUnlocked, (req, res) => {
+  try {
+    revokeSession(req.user.id, req.params.token, req.token);
+    res.json({ ok: true });
+  } catch (err) {
+    console.error('[auth] revoke session', err);
+    res.status(err.status || 500).json({
+      error: err.status ? err.message : 'Não foi possível encerrar a sessão.',
+    });
+  }
+});
+
 router.get('/me', requireAuth, (req, res) => {
   try {
     setSessionCookie(res, req.token);
+    touchSession(req.token);
     const db = getDb();
     const chatCount = db
       .prepare('SELECT COUNT(*) AS n FROM chat_members WHERE user_id = ?')

@@ -3,6 +3,7 @@ import { ensureAppOpen, lockApp } from './gate.js';
 import { forgetAccount, rememberAccount } from './accounts.js';
 
 const tabs = {
+  overview: document.getElementById('tab-overview'),
   media: document.getElementById('tab-media'),
   deleted: document.getElementById('tab-deleted'),
   users: document.getElementById('tab-users'),
@@ -23,10 +24,91 @@ async function boot() {
       return;
     }
     rememberAccount(me.user, me.token || getToken());
-    await loadMedia();
+    await loadOverview();
   } catch {
     setToken(null);
     location.replace('/');
+  }
+}
+
+function formatBytes(n) {
+  const value = Number(n) || 0;
+  if (value < 1024) return `${value} B`;
+  if (value < 1024 * 1024) return `${(value / 1024).toFixed(1)} KB`;
+  if (value < 1024 * 1024 * 1024) return `${(value / (1024 * 1024)).toFixed(1)} MB`;
+  return `${(value / (1024 * 1024 * 1024)).toFixed(2)} GB`;
+}
+
+async function loadOverview() {
+  tabs.overview.innerHTML = '<div class="spinner"></div>';
+  try {
+    const data = await api('/admin/api/overview');
+    const o = data.overview;
+    const wrap = document.createElement('div');
+    wrap.className = 'overview';
+    const grid = document.createElement('div');
+    grid.className = 'stat-grid';
+    const cards = [
+      ['Usuários', o.users, `${o.online} online agora`],
+      ['Conversas', o.chats, 'diretas e grupos'],
+      ['Mensagens', o.messages, `${o.media} com mídia`],
+      ['Sessões', o.sessions, 'aparelhos ativos'],
+      ['Disco', formatBytes(o.diskBytes), 'pasta data/'],
+      ['Backups', o.backupCount, o.latestBackup ? o.latestBackup.name : 'nenhum ainda'],
+      ['Temporárias', o.disappearing, 'ainda no ar'],
+    ];
+    cards.forEach(([label, value, hint]) => {
+      const card = document.createElement('article');
+      card.className = 'stat-card';
+      const k = document.createElement('div');
+      k.className = 'stat-label';
+      k.textContent = label;
+      const v = document.createElement('div');
+      v.className = 'stat-value';
+      v.textContent = String(value);
+      const h = document.createElement('div');
+      h.className = 'muted';
+      h.textContent = hint;
+      card.append(k, v, h);
+      grid.appendChild(card);
+    });
+    const live = document.createElement('div');
+    live.className = 'card pad';
+    const title = document.createElement('h3');
+    title.textContent = 'Atividade recente';
+    live.appendChild(title);
+    if (!o.lastMessages.length) {
+      const empty = document.createElement('p');
+      empty.className = 'muted';
+      empty.textContent = 'Ainda sem mensagens no histórico.';
+      live.appendChild(empty);
+    } else {
+      const list = document.createElement('div');
+      list.className = 'activity-list';
+      o.lastMessages.forEach((item) => {
+        const row = document.createElement('div');
+        row.className = 'activity-row';
+        const main = document.createElement('div');
+        main.innerHTML = `<strong>${item.sender}</strong> · ${item.chatLabel} <span class="muted">(${item.type})</span>`;
+        const when = document.createElement('time');
+        when.textContent = formatDateTime(item.createdAt);
+        row.append(main, when);
+        list.appendChild(row);
+      });
+      live.appendChild(list);
+    }
+    const stamp = document.createElement('p');
+    stamp.className = 'muted';
+    stamp.textContent = `Atualizado às ${formatDateTime(o.generatedAt)}`;
+    const refresh = document.createElement('button');
+    refresh.type = 'button';
+    refresh.className = 'solid';
+    refresh.textContent = 'Atualizar agora';
+    refresh.addEventListener('click', () => loadOverview());
+    wrap.append(grid, live, stamp, refresh);
+    tabs.overview.replaceChildren(wrap);
+  } catch (err) {
+    tabs.overview.textContent = err.message;
   }
 }
 
@@ -315,6 +397,7 @@ async function loadBackups() {
 document.querySelectorAll('.tabs button').forEach((btn) => {
   btn.addEventListener('click', () => {
     showTab(btn.dataset.tab);
+    if (btn.dataset.tab === 'overview') loadOverview();
     if (btn.dataset.tab === 'media') loadMedia();
     if (btn.dataset.tab === 'deleted') loadDeleted();
     if (btn.dataset.tab === 'users') loadUsers();
@@ -383,7 +466,7 @@ async function loadCadastros() {
 document.getElementById('btn-lock-app').addEventListener('click', async () => {
   try {
     const me = await lockApp();
-    if (me) await loadMedia();
+    if (me) await loadOverview();
   } catch (err) {
     toast(err.message, 'error');
   }

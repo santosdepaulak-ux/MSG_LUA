@@ -20,6 +20,7 @@ const state = {
   socket: null,
   recorder: createRecorder(),
   recording: false,
+  holdRecording: false,
   typingTimer: null,
   replyTo: null,
   editing: null,
@@ -30,6 +31,9 @@ const state = {
   searchIndex: 0,
   searchQuery: '',
   draftMemory: {},
+  hasMore: true,
+  loadingOlder: false,
+  wallpapers: null,
 };
 
 const DRAFT_KEY = 'lua_drafts';
@@ -148,7 +152,7 @@ function renderChatList() {
   if (!items.length) {
     const empty = document.createElement('div');
     empty.className = 'empty-chat';
-    empty.textContent = q ? 'Nenhuma conversa encontrada.' : 'Nenhuma conversa ainda. Toque em + para começar.';
+    empty.textContent = q ? 'Nada com esse nome por aqui.' : 'Ainda sem conversas. Toque em + e chame alguém.';
     els.chatList.appendChild(empty);
     return;
   }
@@ -204,6 +208,27 @@ function connect() {
   state.socket = connectSocket();
   state.socket.on('connect_error', () => toast('Sem conexão em tempo real.', 'error'));
   state.socket.on('message:new', (message) => onIncoming(message));
+  state.socket.on('message:updated', (message) => {
+    if (message.chatId !== state.activeId) return;
+    const index = state.messages.findIndex((item) => item.id === message.id);
+    if (index >= 0) state.messages[index] = { ...state.messages[index], ...message };
+    else state.messages.push(message);
+    renderMessages(false);
+  });
+  state.socket.on('message:expired', (payload) => {
+    if (payload.chatId !== state.activeId) return;
+    const node = els.messages.querySelector(`[data-id="${payload.messageId}"]`);
+    if (node) {
+      node.classList.add('expiring');
+      setTimeout(() => {
+        state.messages = state.messages.filter((item) => item.id !== payload.messageId);
+        renderMessages(false);
+      }, 380);
+      return;
+    }
+    state.messages = state.messages.filter((item) => item.id !== payload.messageId);
+    renderMessages(false);
+  });
   state.socket.on('message:edited', (payload) => {
     if (payload.chatId === state.activeId) applyEditedMessage(payload);
     refreshChats().catch(() => {});
@@ -272,7 +297,17 @@ function connect() {
       renderMessages(false);
     }
   });
-  state.socket.on('chat:updated', () => refreshChats().catch(() => {}));
+  state.socket.on('chat:updated', async (payload) => {
+    await refreshChats().catch(() => {});
+    if (payload && payload.chatId === state.activeId) {
+      if (typeof payload.disappearSeconds === 'number') {
+        const chat = activeChat();
+        if (chat) chat.disappearSeconds = payload.disappearSeconds;
+      }
+      applyWallpaper();
+      renderHeader();
+    }
+  });
 }
 
 function statusOf(message) {
@@ -321,6 +356,8 @@ async function openChat(chatId) {
   if (state.activeId && state.activeId !== chatId) saveDraft(state.activeId, els.text.value);
   state.activeId = chatId;
   state.renderedIds = new Set();
+  state.hasMore = true;
+  state.loadingOlder = false;
   clearReply();
   closeChatSearch();
   restoreDraft(chatId);
@@ -331,16 +368,54 @@ async function openChat(chatId) {
   els.active.style.display = 'flex';
   renderChatList();
   renderHeader();
+  applyWallpaper();
   els.messages.innerHTML = '<div class="loading-block"><div class="spinner"></div></div>';
   if (state.socket) state.socket.emit('chat:join', { chatId });
   try {
-    const data = await api(`/api/messages/chat/${chatId}`);
+    const data = await api(`/api/messages/chat/${chatId}?limit=60`);
     state.messages = data.messages;
+    state.hasMore = data.messages.length >= 60;
     renderMessages(true);
     await markRead(chatId);
     await refreshChats();
   } catch (err) {
     toast(err.message, 'error');
+  }
+}
+
+function applyWallpaper() {
+  const chat = activeChat();
+  const box = els.messages;
+  box.className = 'messages';
+  const id = chat && chat.wallpaper && chat.wallpaper !== 'none' ? chat.wallpaper : '';
+  if (id) box.classList.add(`wp-${id}`);
+}
+
+async function loadOlderMessages() {
+  if (!state.activeId || state.loadingOlder || !state.hasMore || !state.messages.length) return;
+  const first = state.messages[0];
+  if (!first || typeof first.id !== 'number') return;
+  state.loadingOlder = true;
+  const box = els.messages;
+  const prevHeight = box.scrollHeight;
+  const prevTop = box.scrollTop;
+  try {
+    const data = await api(`/api/messages/chat/${state.activeId}?before=${first.id}&limit=60`);
+    const older = data.messages || [];
+    state.hasMore = older.length >= 60;
+    if (!older.length) {
+      state.hasMore = false;
+      return;
+    }
+    const existing = new Set(state.messages.map((item) => item.id));
+    const merged = older.filter((item) => !existing.has(item.id));
+    state.messages = [...merged, ...state.messages];
+    renderMessages(false);
+    box.scrollTop = box.scrollHeight - prevHeight + prevTop;
+  } catch (err) {
+    toast(err.message, 'error');
+  } finally {
+    state.loadingOlder = false;
   }
 }
 
@@ -370,8 +445,56 @@ function renderHeader() {
   const status = document.getElementById('chat-status');
   if (chat.type === 'direct' && chat.peer) status.textContent = headerStatus(chat.peer);
   else status.textContent = `${chat.memberCount} membros · ${chat.onlineCount} online`;
+  if (chat.disappearSeconds) {
+    status.textContent = `${status.textContent} · temporárias`;
+  }
   document.getElementById('btn-members').classList.toggle('hidden', chat.type !== 'group');
-  document.getElementById('btn-mute').title = chat.muted ? 'Ativar notificações' : 'Silenciar';
+  document.getElementById('btn-mute').title = chat.muted ? 'Notificações pausadas' : 'Silenciar conversa';
+  document.getElementById('btn-mute').classList.toggle('muted-on', Boolean(chat.muted));
+}
+
+function expireLabel(expiresAt) {
+  if (!expiresAt) return '';
+  const ms = new Date(expiresAt).getTime() - Date.now();
+  if (ms <= 0) return 'expira já';
+  if (ms < 60_000) return 'expira em instantes';
+  if (ms < 3_600_000) return `expira em ${Math.ceil(ms / 60_000)} min`;
+  if (ms < 86_400_000) return `expira em ${Math.ceil(ms / 3_600_000)} h`;
+  return `expira em ${Math.ceil(ms / 86_400_000)} d`;
+}
+
+function renderLinkPreview(preview) {
+  if (!preview || !preview.url) return null;
+  const a = document.createElement('a');
+  a.className = `link-preview${preview.image ? '' : ' no-image'}`;
+  a.href = preview.url;
+  a.target = '_blank';
+  a.rel = 'noopener noreferrer';
+  if (preview.image) {
+    const img = document.createElement('img');
+    img.src = preview.image;
+    img.alt = '';
+    img.loading = 'lazy';
+    img.referrerPolicy = 'no-referrer';
+    a.appendChild(img);
+  }
+  const body = document.createElement('div');
+  body.className = 'lp-body';
+  const site = document.createElement('div');
+  site.className = 'lp-site';
+  site.textContent = preview.site || '';
+  const title = document.createElement('div');
+  title.className = 'lp-title';
+  title.textContent = preview.title || preview.url;
+  body.append(site, title);
+  if (preview.description) {
+    const desc = document.createElement('div');
+    desc.className = 'lp-desc';
+    desc.textContent = preview.description;
+    body.appendChild(desc);
+  }
+  a.appendChild(body);
+  return a;
 }
 
 function tickSvg(status) {
@@ -387,13 +510,27 @@ function tickSvg(status) {
 
 function renderMessages(scroll) {
   const chat = activeChat();
+  const wallpaperClass = [...els.messages.classList].filter((name) => name.startsWith('wp-'));
   els.messages.replaceChildren();
+  els.messages.className = 'messages';
+  wallpaperClass.forEach((name) => els.messages.classList.add(name));
   if (!state.messages.length) {
     const empty = document.createElement('div');
     empty.className = 'empty-chat';
-    empty.textContent = 'Nenhuma mensagem ainda. Envie a primeira e ela fica salva.';
+    empty.innerHTML = '<strong>Comece a conversa</strong><p>Mande um oi, um áudio ou uma figurinha. A primeira mensagem já fica salva.</p>';
     els.messages.appendChild(empty);
     return;
+  }
+  if (state.hasMore) {
+    const older = document.createElement('div');
+    older.className = 'load-older';
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.textContent = state.loadingOlder ? 'Carregando…' : 'Ver mensagens anteriores';
+    btn.disabled = state.loadingOlder;
+    btn.addEventListener('click', () => loadOlderMessages());
+    older.appendChild(btn);
+    els.messages.appendChild(older);
   }
   state.messages.forEach((message) => {
     const bubble = document.createElement('article');
@@ -437,6 +574,8 @@ function renderMessages(scroll) {
       text.className = 'text';
       fillMessageText(text, message.content || '');
       bubble.appendChild(text);
+      const preview = renderLinkPreview(message.linkPreview);
+      if (preview) bubble.appendChild(preview);
     } else if (message.type === 'sticker') {
       bubble.classList.add('sticker');
       const img = document.createElement('img');
@@ -467,6 +606,13 @@ function renderMessages(scroll) {
     }
     const foot = document.createElement('div');
     foot.className = 'foot';
+    if (message.expiresAt && !message.deletedForAll) {
+      const chip = document.createElement('span');
+      chip.className = 'expire-chip';
+      chip.textContent = `⏱ ${expireLabel(message.expiresAt)}`;
+      chip.title = 'Mensagem temporária';
+      foot.appendChild(chip);
+    }
     const time = document.createElement('time');
     time.textContent = formatTime(message.createdAt);
     if (message.editedAt && !message.deletedForAll) {
@@ -485,7 +631,7 @@ function renderMessages(scroll) {
     }
     bubble.appendChild(foot);
     bubble.addEventListener('click', (event) => {
-      if (event.target.closest('button, input, img, .single-view-card')) return;
+      if (event.target.closest('button, input, img, a, .single-view-card, .audio-player')) return;
       openMessageMenu(event, message);
     });
     let swipeX = null;
@@ -862,10 +1008,16 @@ async function sendText() {
   state.messages.push(temp);
   renderMessages(true);
   noteMessageMoment(temp);
+  const sendBtn = document.querySelector('.send-btn');
+  if (sendBtn) {
+    sendBtn.classList.remove('sent-pulse');
+    void sendBtn.offsetWidth;
+    sendBtn.classList.add('sent-pulse');
+  }
   state.socket.emit('message:send', { chatId: state.activeId, content, replyToId }, (result) => {
     state.messages = state.messages.filter((item) => item.id !== temp.id);
     if (!result || result.error) {
-      toast((result && result.error) || 'Falha ao enviar.', 'error');
+      toast((result && result.error) || 'Não deu para enviar. Tenta de novo?', 'error');
       renderMessages(true);
       return;
     }
@@ -1288,7 +1440,69 @@ async function openProfile() {
         toast('App adicionado.');
       }
     });
-    sheet.append(avatar, file, fileLabel, userLine, stats, name, saveName, current, next, savePass, lockTitle, lockPass, lockCode, lockConfirm, saveLock, removeLock, sound, desktop, theme, notifyBtn, install, switchAccount, logout);
+    const sessionsTitle = document.createElement('div');
+    sessionsTitle.className = 'section-label';
+    sessionsTitle.textContent = 'Sessões ativas';
+    const sessionsHelp = document.createElement('p');
+    sessionsHelp.className = 'muted';
+    sessionsHelp.textContent = 'Aparelhos onde sua conta está aberta. Encerre o que não reconhecer.';
+    const sessionsList = document.createElement('div');
+    sessionsList.className = 'session-list';
+    sessionsList.textContent = 'Carregando…';
+    (async () => {
+      try {
+        const data = await api('/api/auth/sessions');
+        sessionsList.replaceChildren();
+        if (!data.sessions.length) {
+          sessionsList.textContent = 'Nenhuma sessão listada.';
+          return;
+        }
+        data.sessions.forEach((session) => {
+          const row = document.createElement('div');
+          row.className = 'session-row';
+          const info = document.createElement('div');
+          const title = document.createElement('strong');
+          title.textContent = session.label || 'Aparelho';
+          const meta = document.createElement('small');
+          meta.textContent = session.current
+            ? 'Esta sessão · agora'
+            : `Última vez ${formatTime(session.lastSeenAt)}`;
+          info.append(title, meta);
+          if (session.current) {
+            const tag = document.createElement('div');
+            tag.className = 'current-tag';
+            tag.textContent = 'Você está aqui';
+            info.appendChild(tag);
+          }
+          row.appendChild(info);
+          if (!session.current && session.token) {
+            const btn = document.createElement('button');
+            btn.type = 'button';
+            btn.textContent = 'Encerrar';
+            btn.addEventListener('click', async () => {
+              try {
+                await api(`/api/auth/sessions/${encodeURIComponent(session.token)}`, { method: 'DELETE' });
+                row.remove();
+                toast('Sessão encerrada.');
+              } catch (err) {
+                toast(err.message, 'error');
+              }
+            });
+            row.appendChild(btn);
+          }
+          sessionsList.appendChild(row);
+        });
+      } catch (err) {
+        sessionsList.textContent = err.message;
+      }
+    })();
+    sheet.append(
+      avatar, file, fileLabel, userLine, stats, name, saveName, current, next, savePass,
+      lockTitle, lockPass, lockCode, lockConfirm, saveLock, removeLock,
+      sound, desktop, theme, notifyBtn, install,
+      sessionsTitle, sessionsHelp, sessionsList,
+      switchAccount, logout
+    );
   });
 }
 
@@ -1582,25 +1796,64 @@ function openImageComposer(file) {
   });
 }
 
-async function toggleRecord() {
+function recordHud() {
+  let hud = document.getElementById('record-hud');
+  if (!hud) {
+    hud = document.createElement('div');
+    hud.id = 'record-hud';
+    hud.className = 'record-hud hidden';
+    hud.innerHTML = '<div class="bars" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div><strong>Gravando…</strong><span id="record-secs">0s</span><small>solte para enviar · arraste para fora para cancelar</small>';
+    document.getElementById('active-chat').insertBefore(hud, document.getElementById('composer'));
+  }
+  return hud;
+}
+
+function setRecordingUi(active, ms = 0) {
   const mic = document.getElementById('btn-mic');
-  if (!state.recording) {
-    try {
-      await state.recorder.start((ms) => {
-        mic.title = `Gravando ${Math.floor(ms / 1000)}s`;
-      });
-      state.recording = true;
-      mic.style.background = 'rgba(227,107,107,0.3)';
-      toast('Gravando... toque de novo para enviar, ou use Esc para cancelar.');
-    } catch {
-      toast('Não foi possível acessar o microfone.', 'error');
-    }
+  const hud = recordHud();
+  mic.classList.toggle('recording', active);
+  hud.classList.toggle('hidden', !active);
+  if (active) {
+    mic.title = `Gravando ${Math.floor(ms / 1000)}s`;
+    const secs = document.getElementById('record-secs');
+    if (secs) secs.textContent = `${Math.floor(ms / 1000)}s`;
+  } else {
+    mic.title = 'Segure para gravar';
+    mic.style.background = '';
+  }
+}
+
+async function startHoldRecord() {
+  if (!state.activeId || state.recording) return;
+  try {
+    await state.recorder.start((ms) => setRecordingUi(true, ms));
+    state.recording = true;
+    state.holdRecording = true;
+    setRecordingUi(true, 0);
+  } catch {
+    toast('Sem acesso ao microfone. Confira a permissão do navegador.', 'error');
+  }
+}
+
+async function finishHoldRecord(send) {
+  const mic = document.getElementById('btn-mic');
+  if (!state.recording) return;
+  state.holdRecording = false;
+  if (!send) {
+    state.recorder.cancel();
+    state.recording = false;
+    setRecordingUi(false);
+    toast('Áudio cancelado.');
     return;
   }
   try {
     const recorded = await state.recorder.finish();
     state.recording = false;
-    mic.style.background = '';
+    setRecordingUi(false);
+    if (recorded.durationMs < 400) {
+      toast('Segure um pouquinho mais para gravar.');
+      return;
+    }
     const body = new FormData();
     const ext = recorded.type.includes('mp4') ? 'mp4' : recorded.type.includes('ogg') ? 'ogg' : 'webm';
     body.append('file', recorded.blob, `audio.${ext}`);
@@ -1609,11 +1862,23 @@ async function toggleRecord() {
     if (state.replyTo) body.append('replyToId', String(state.replyTo.id));
     await api(`/api/messages/chat/${state.activeId}/media`, { method: 'POST', body });
     clearReply();
+    toast('Áudio enviado.');
   } catch (err) {
     state.recording = false;
-    mic.style.background = '';
-    toast(err.message || 'Falha ao enviar o áudio.', 'error');
+    setRecordingUi(false);
+    toast(err.message || 'Não deu para enviar o áudio.', 'error');
   }
+}
+
+async function toggleRecord() {
+  if (state.holdRecording) return;
+  if (!state.recording) {
+    await startHoldRecord();
+    state.holdRecording = false;
+    toast('Gravando… toque de novo para enviar, Esc cancela.');
+    return;
+  }
+  await finishHoldRecord(true);
 }
 
 document.getElementById('composer').addEventListener('submit', (event) => {
@@ -1756,17 +2021,169 @@ chatPane.addEventListener('drop', (event) => {
   }
   acceptDroppedImage(file);
 });
-document.getElementById('btn-mute').addEventListener('click', async () => {
+function closeMuteMenu() {
+  document.querySelectorAll('.mute-menu').forEach((node) => node.remove());
+}
+
+async function setMuteDuration(duration) {
   const chat = activeChat();
   if (!chat) return;
   try {
-    await api(`/api/chats/${chat.id}/mute`, { method: 'POST', json: { muted: !chat.muted } });
+    const data = await api(`/api/chats/${chat.id}/mute`, {
+      method: 'POST',
+      json: { muted: duration !== 'off', duration },
+    });
+    chat.muted = data.muted;
+    chat.mutedUntil = data.mutedUntil;
     await refreshChats();
-    toast(chat.muted ? 'Notificações ativadas.' : 'Conversa silenciada.');
+    renderHeader();
+    const labels = {
+      off: 'Notificações de volta. Pode falar à vontade.',
+      '8h': 'Silenciada por 8 horas. A gente avisa depois.',
+      '1d': 'Silenciada por 1 dia. Respira.',
+      always: 'Silenciada para sempre — até você mudar de ideia.',
+    };
+    toast(labels[duration] || 'Preferência salva.');
   } catch (err) {
     toast(err.message, 'error');
   }
+}
+
+document.getElementById('btn-mute').addEventListener('click', (event) => {
+  const chat = activeChat();
+  if (!chat) return;
+  closeMuteMenu();
+  const menu = document.createElement('div');
+  menu.className = 'mute-menu';
+  const rect = event.currentTarget.getBoundingClientRect();
+  menu.style.top = `${Math.min(window.innerHeight - 220, rect.bottom + 6)}px`;
+  menu.style.right = `${Math.max(8, window.innerWidth - rect.right)}px`;
+  const options = chat.muted
+    ? [['off', 'Ativar notificações']]
+    : [
+      ['8h', 'Silenciar por 8 horas'],
+      ['1d', 'Silenciar por 1 dia'],
+      ['always', 'Silenciar sempre'],
+    ];
+  if (chat.muted) {
+    options.push(['8h', 'Trocar para 8 horas'], ['1d', 'Trocar para 1 dia'], ['always', 'Manter sempre']);
+  }
+  options.forEach(([duration, label]) => {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.textContent = label;
+    btn.addEventListener('click', async () => {
+      closeMuteMenu();
+      await setMuteDuration(duration);
+    });
+    menu.appendChild(btn);
+  });
+  document.body.appendChild(menu);
+  const dismiss = (ev) => {
+    if (ev.target.closest('.mute-menu, #btn-mute')) return;
+    closeMuteMenu();
+    document.removeEventListener('click', dismiss);
+  };
+  setTimeout(() => document.addEventListener('click', dismiss), 0);
 });
+
+async function ensureWallpapers() {
+  if (state.wallpapers) return state.wallpapers;
+  const data = await api('/api/chats/meta/wallpapers');
+  state.wallpapers = data.wallpapers || [];
+  return state.wallpapers;
+}
+
+function openChatOptions() {
+  const chat = activeChat();
+  if (!chat) return;
+  openSheet('Opções da conversa', async (sheet) => {
+    const intro = document.createElement('p');
+    intro.className = 'muted';
+    intro.textContent = 'Fundo, silêncio e mensagens que somem — só nesta conversa.';
+    const wpLabel = document.createElement('div');
+    wpLabel.className = 'section-label';
+    wpLabel.textContent = 'Papel de parede';
+    const grid = document.createElement('div');
+    grid.className = 'wallpaper-grid';
+    try {
+      const walls = await ensureWallpapers();
+      walls.forEach((item) => {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.textContent = item.label;
+        btn.className = item.id === 'none' ? '' : `wp-${item.id}`;
+        if (item.id === 'none') {
+          btn.style.background = 'var(--panel-solid)';
+          btn.style.color = 'var(--text)';
+          btn.style.textShadow = 'none';
+        }
+        if ((chat.wallpaper || 'none') === item.id) btn.classList.add('active');
+        btn.addEventListener('click', async () => {
+          try {
+            const data = await api(`/api/chats/${chat.id}/wallpaper`, {
+              method: 'POST',
+              json: { wallpaper: item.id },
+            });
+            chat.wallpaper = data.wallpaper;
+            applyWallpaper();
+            grid.querySelectorAll('button').forEach((node) => node.classList.remove('active'));
+            btn.classList.add('active');
+            toast(item.id === 'none' ? 'Fundo padrão restaurado.' : `Fundo “${item.label}” aplicado.`);
+          } catch (err) {
+            toast(err.message, 'error');
+          }
+        });
+        grid.appendChild(btn);
+      });
+    } catch (err) {
+      grid.textContent = err.message;
+    }
+    const disLabel = document.createElement('div');
+    disLabel.className = 'section-label';
+    disLabel.textContent = 'Mensagens temporárias';
+    const disHelp = document.createElement('p');
+    disHelp.className = 'muted';
+    disHelp.textContent = chat.type === 'group' && chat.ownerId !== state.me.id
+      ? 'Só o dono do grupo altera isso.'
+      : 'Novas mensagens somem depois do prazo. As antigas continuam.';
+    const opts = document.createElement('div');
+    opts.className = 'disappear-opts';
+    const choices = [
+      [0, 'Desligado'],
+      [30, '30 segundos'],
+      [3600, '1 hora'],
+      [86400, '1 dia'],
+      [604800, '7 dias'],
+    ];
+    choices.forEach(([seconds, label]) => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.textContent = label;
+      if (Number(chat.disappearSeconds || 0) === seconds) btn.classList.add('active');
+      btn.disabled = chat.type === 'group' && chat.ownerId !== state.me.id;
+      btn.addEventListener('click', async () => {
+        try {
+          const data = await api(`/api/chats/${chat.id}/disappear`, {
+            method: 'POST',
+            json: { seconds },
+          });
+          chat.disappearSeconds = data.disappearSeconds;
+          opts.querySelectorAll('button').forEach((node) => node.classList.remove('active'));
+          btn.classList.add('active');
+          renderHeader();
+          toast(seconds ? `Mensagens novas somem após ${label.toLowerCase()}.` : 'Mensagens temporárias desligadas.');
+        } catch (err) {
+          toast(err.message, 'error');
+        }
+      });
+      opts.appendChild(btn);
+    });
+    sheet.append(intro, wpLabel, grid, disLabel, disHelp, opts);
+  });
+}
+
+document.getElementById('btn-chat-more').addEventListener('click', () => openChatOptions());
 document.getElementById('btn-attach').addEventListener('click', () => {
   if (!state.activeId) return;
   document.getElementById('file-image').click();
@@ -1782,9 +2199,63 @@ document.addEventListener('paste', (event) => {
   event.preventDefault();
   openPastedImage(event.clipboardData);
 });
-document.getElementById('btn-mic').addEventListener('click', () => {
-  if (!state.activeId) return;
-  toggleRecord();
+(() => {
+  const mic = document.getElementById('btn-mic');
+  let holdTimer = null;
+  let pointerId = null;
+  let canceledBySlide = false;
+  const clearHold = () => {
+    if (holdTimer) clearTimeout(holdTimer);
+    holdTimer = null;
+  };
+  const onDown = (event) => {
+    if (!state.activeId || state.recording) return;
+    if (event.button != null && event.button !== 0) return;
+    event.preventDefault();
+    canceledBySlide = false;
+    pointerId = event.pointerId;
+    mic.setPointerCapture?.(pointerId);
+    holdTimer = setTimeout(() => {
+      holdTimer = null;
+      startHoldRecord();
+    }, 180);
+  };
+  const onUp = async (event) => {
+    if (pointerId != null && event.pointerId !== pointerId) return;
+    clearHold();
+    pointerId = null;
+    if (!state.recording) return;
+    await finishHoldRecord(!canceledBySlide);
+  };
+  const onMove = (event) => {
+    if (!state.recording || !state.holdRecording) return;
+    const rect = mic.getBoundingClientRect();
+    const x = event.clientX;
+    const y = event.clientY;
+    const far = x < rect.left - 40 || x > rect.right + 40 || y < rect.top - 60 || y > rect.bottom + 40;
+    if (far) canceledBySlide = true;
+  };
+  const onCancel = async () => {
+    clearHold();
+    if (state.recording) await finishHoldRecord(false);
+  };
+  mic.addEventListener('pointerdown', onDown);
+  mic.addEventListener('pointerup', onUp);
+  mic.addEventListener('pointercancel', onCancel);
+  mic.addEventListener('pointermove', onMove);
+  mic.addEventListener('contextmenu', (event) => event.preventDefault());
+  mic.addEventListener('click', (event) => {
+    if (state.holdRecording || holdTimer) {
+      event.preventDefault();
+      return;
+    }
+    if (!state.activeId) return;
+    toggleRecord();
+  });
+})();
+
+els.messages.addEventListener('scroll', () => {
+  if (els.messages.scrollTop < 80) loadOlderMessages();
 });
 function keepLatestVisible() {
   requestAnimationFrame(() => {
@@ -1837,7 +2308,7 @@ async function openStickers() {
     grid.replaceChildren();
     if (!items.length) {
       const empty = document.createElement('div');
-      empty.textContent = 'Nenhuma figurinha aqui ainda.';
+      empty.textContent = 'Nenhuma figurinha ainda. Adicione a primeira.';
       grid.appendChild(empty);
       return;
     }
@@ -1911,10 +2382,7 @@ document.getElementById('btn-emoji').addEventListener('click', () => {
 });
 document.addEventListener('keydown', (event) => {
   if (event.key === 'Escape' && state.recording) {
-    state.recorder.cancel();
-    state.recording = false;
-    document.getElementById('btn-mic').style.background = '';
-    toast('Gravação cancelada.');
+    finishHoldRecord(false);
   }
 });
 document.addEventListener('visibilitychange', () => {

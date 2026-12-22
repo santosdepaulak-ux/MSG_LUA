@@ -231,6 +231,28 @@ function applySchema(database) {
   if (!msgCols.includes('edited_at')) {
     database.exec('ALTER TABLE messages ADD COLUMN edited_at TEXT');
   }
+  if (!msgCols.includes('expires_at')) {
+    database.exec('ALTER TABLE messages ADD COLUMN expires_at TEXT');
+  }
+  if (!msgCols.includes('link_preview')) {
+    database.exec('ALTER TABLE messages ADD COLUMN link_preview TEXT');
+  }
+  if (!sessionCols.includes('user_agent')) {
+    database.exec('ALTER TABLE sessions ADD COLUMN user_agent TEXT');
+  }
+  if (!sessionCols.includes('label')) {
+    database.exec('ALTER TABLE sessions ADD COLUMN label TEXT');
+  }
+  if (!sessionCols.includes('last_seen_at')) {
+    database.exec('ALTER TABLE sessions ADD COLUMN last_seen_at TEXT');
+  }
+  if (!chatCols.includes('disappear_seconds')) {
+    database.exec('ALTER TABLE chats ADD COLUMN disappear_seconds INTEGER NOT NULL DEFAULT 0');
+  }
+  const memberCols = database.prepare('PRAGMA table_info(chat_members)').all().map((c) => c.name);
+  if (!memberCols.includes('wallpaper')) {
+    database.exec("ALTER TABLE chat_members ADD COLUMN wallpaper TEXT NOT NULL DEFAULT 'none'");
+  }
   database.exec(`
     CREATE TABLE IF NOT EXISTS stickers (
       id INTEGER PRIMARY KEY AUTOINCREMENT,

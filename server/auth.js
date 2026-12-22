@@ -26,16 +26,74 @@ function signSession(user, tokenId) {
   );
 }
 
-function createSession(user) {
+function deviceLabel(userAgent) {
+  const ua = String(userAgent || '');
+  if (/iPhone|iPad/i.test(ua)) return 'iPhone / iPad';
+  if (/Android/i.test(ua)) return 'Android';
+  if (/Macintosh|Mac OS/i.test(ua)) return 'Mac';
+  if (/Windows/i.test(ua)) return 'Windows';
+  if (/Linux/i.test(ua)) return 'Linux';
+  return 'Este aparelho';
+}
+
+function createSession(user, meta = {}) {
   const db = getDb();
   const jti = require('crypto').randomBytes(24).toString('hex');
   const token = signSession(user, jti);
   const created = nowIso();
   const expires = sessionExpiry();
+  const userAgent = String(meta.userAgent || '').slice(0, 280);
+  const label = String(meta.label || deviceLabel(userAgent)).slice(0, 80);
   db.prepare(
-    'INSERT INTO sessions (token, user_id, created_at, expires_at, key_ok, lock_ok) VALUES (?, ?, ?, ?, 0, 0)'
-  ).run(token, user.id, created, expires);
+    `INSERT INTO sessions (token, user_id, created_at, expires_at, key_ok, lock_ok, user_agent, label, last_seen_at)
+     VALUES (?, ?, ?, ?, 0, 0, ?, ?, ?)`
+  ).run(token, user.id, created, expires, userAgent || null, label, created);
   return { token, expiresAt: expires };
+}
+
+function touchSession(token) {
+  if (!token) return;
+  getDb().prepare('UPDATE sessions SET last_seen_at = ? WHERE token = ?').run(nowIso(), token);
+}
+
+function listSessions(userId, currentToken) {
+  const db = getDb();
+  db.prepare('DELETE FROM sessions WHERE expires_at < ?').run(nowIso());
+  return db
+    .prepare(
+      `SELECT token, created_at, expires_at, user_agent, label, last_seen_at, key_ok, lock_ok
+       FROM sessions
+       WHERE user_id = ?
+       ORDER BY COALESCE(last_seen_at, created_at) DESC
+       LIMIT 40`
+    )
+    .all(userId)
+    .map((row) => ({
+      id: row.token.slice(0, 12),
+      token: row.token,
+      current: row.token === currentToken,
+      label: row.label || deviceLabel(row.user_agent),
+      userAgent: row.user_agent || '',
+      createdAt: row.created_at,
+      lastSeenAt: row.last_seen_at || row.created_at,
+      expiresAt: row.expires_at,
+    }));
+}
+
+function revokeSession(userId, token, currentToken) {
+  if (!token || token === currentToken) {
+    const err = new Error('Não é possível encerrar a sessão atual por aqui.');
+    err.status = 400;
+    throw err;
+  }
+  const row = getDb().prepare('SELECT token FROM sessions WHERE token = ? AND user_id = ?').get(token, userId);
+  if (!row) {
+    const err = new Error('Sessão não encontrada.');
+    err.status = 404;
+    throw err;
+  }
+  destroySession(token);
+  return true;
 }
 
 function destroySession(token) {
@@ -187,6 +245,10 @@ module.exports = {
   verifyPassword,
   createSession,
   destroySession,
+  touchSession,
+  listSessions,
+  revokeSession,
+  deviceLabel,
   readToken,
   loadUserFromToken,
   publicUser,

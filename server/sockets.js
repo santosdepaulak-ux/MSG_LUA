@@ -157,6 +157,7 @@ function attachSockets(io) {
         broadcastMessage(io, message);
         const serialized = chatService.serializeMessage(message, userId);
         if (typeof ack === 'function') ack({ message: serialized });
+        void enrichLinkPreview(io, message);
       } catch (err) {
         console.error('[socket] message:send', err);
         if (typeof ack === 'function') ack({ error: 'Não foi possível enviar a mensagem.' });
@@ -219,4 +220,41 @@ function broadcastMessage(io, message) {
   notifyOfflineMembers(message).catch((err) => console.error('[push] notify', err));
 }
 
-module.exports = { attachSockets, broadcastMessage, isUserConnected };
+async function enrichLinkPreview(io, message) {
+  if (!message || message.type !== 'text' || !message.content) return;
+  try {
+    const { buildPreview } = require('./link-preview');
+    const preview = await buildPreview(message.content);
+    if (!preview) return;
+    const updated = chatService.setLinkPreview(message.id, preview);
+    const members = chatService.memberIds(updated.chat_id);
+    members.forEach((memberId) => {
+      io.to(`user:${memberId}`).emit('message:updated', chatService.serializeMessage(updated, memberId));
+    });
+  } catch (err) {
+    console.error('[socket] link preview', err.message);
+  }
+}
+
+function purgeAndBroadcastExpired(io) {
+  try {
+    const expired = chatService.purgeExpiredMessages();
+    expired.forEach((row) => {
+      io.to(`chat:${row.chatId}`).emit('message:expired', {
+        chatId: row.chatId,
+        messageId: row.messageId,
+      });
+      io.to(`chat:${row.chatId}`).emit('chat:updated', { chatId: row.chatId });
+    });
+  } catch (err) {
+    console.error('[socket] purge expired', err);
+  }
+}
+
+module.exports = {
+  attachSockets,
+  broadcastMessage,
+  isUserConnected,
+  enrichLinkPreview,
+  purgeAndBroadcastExpired,
+};
