@@ -518,6 +518,7 @@ async function onIncoming(message) {
       }
     }
     if (!mine) markRead(message.chatId);
+    if (activeChat()?.peer?.username === 'cartas') syncLetterPeople().catch(() => {});
   }
   await refreshChats();
   if (!mine) {
@@ -634,6 +635,7 @@ async function openChat(chatId) {
   clearReply();
   clearSelection(false);
   closeChatSearch();
+  hideLetterPeople();
   restoreDraft(chatId);
   els.typing.replaceChildren();
   els.shell.classList.add('chat-open');
@@ -666,6 +668,7 @@ async function openChat(chatId) {
     state.hasMore = data.messages.length >= 60;
     resolveUnreadMark();
     renderMessages(true, { opening: true });
+    syncLetterPeople().catch(() => {});
     // Deixa a entrada das bolhas terminar antes de re-render por leitura/lista.
     window.setTimeout(() => {
       if (state.activeId !== chatId) return;
@@ -747,6 +750,120 @@ function headerStatus(peer) {
   if (full.includes('recentemente')) return 'visto há pouco';
   const time = full.replace('visto por último às ', '');
   return time && time !== full ? `visto ${time}` : full;
+}
+
+function hideLetterPeople() {
+  const panel = document.getElementById('letter-people');
+  if (panel) {
+    panel.classList.add('hidden');
+    panel.replaceChildren();
+  }
+  if (els.text && els.text.placeholder !== 'Escreva algo…' && activeChat()?.peer?.username !== 'cartas') {
+    els.text.placeholder = 'Escreva algo…';
+  }
+}
+
+async function syncLetterPeople() {
+  const chat = activeChat();
+  const panel = document.getElementById('letter-people');
+  if (!panel) return;
+  if (!chat || chat.peer?.username !== 'cartas') {
+    hideLetterPeople();
+    if (els.text) els.text.placeholder = 'Escreva algo…';
+    return;
+  }
+  const data = await api('/api/letters/session');
+  if (state.activeId !== chat.id) return;
+  if (data.step !== 'recipient') {
+    panel.classList.add('hidden');
+    panel.replaceChildren();
+    els.text.placeholder = data.step === 'style' ? 'Número ou nome do estilo' : 'Escreva o texto da carta';
+    return;
+  }
+  els.text.placeholder = 'Ou escreva cancelar';
+  const query = panel.querySelector('input')?.value || '';
+  panel.classList.remove('hidden');
+  panel.replaceChildren();
+  const title = document.createElement('h3');
+  title.textContent = 'Para quem é a carta?';
+  const search = document.createElement('input');
+  search.type = 'search';
+  search.placeholder = 'Buscar pessoa';
+  search.value = query;
+  search.setAttribute('aria-label', 'Buscar pessoa');
+  const scroll = document.createElement('div');
+  scroll.className = 'letter-people-scroll';
+  const table = document.createElement('table');
+  const head = document.createElement('thead');
+  const headRow = document.createElement('tr');
+  ['Nome', 'Usuário'].forEach((label) => {
+    const cell = document.createElement('th');
+    cell.textContent = label;
+    headRow.appendChild(cell);
+  });
+  head.appendChild(headRow);
+  const body = document.createElement('tbody');
+  const people = Array.isArray(data.people) ? data.people : [];
+  const drawRows = () => {
+    const term = search.value.trim().toLowerCase();
+    body.replaceChildren();
+    const visible = people.filter((person) => {
+      const name = `${person.displayName || ''} ${person.username || ''}`.toLowerCase();
+      return !term || name.includes(term);
+    });
+    if (!visible.length) {
+      const row = document.createElement('tr');
+      const cell = document.createElement('td');
+      cell.colSpan = 2;
+      cell.textContent = people.length ? 'Ninguém com esse nome.' : 'Não há outras pessoas cadastradas.';
+      row.appendChild(cell);
+      body.appendChild(row);
+      return;
+    }
+    visible.forEach((person) => {
+      const row = document.createElement('tr');
+      row.tabIndex = 0;
+      row.setAttribute('role', 'button');
+      row.setAttribute('aria-label', `Enviar carta para ${person.displayName}`);
+      const nameCell = document.createElement('td');
+      const wrap = document.createElement('div');
+      wrap.className = 'letter-person';
+      const avatar = document.createElement('div');
+      avatar.className = 'avatar';
+      renderAvatar(avatar, person);
+      const name = document.createElement('span');
+      name.textContent = person.displayName;
+      wrap.append(avatar, name);
+      nameCell.appendChild(wrap);
+      const userCell = document.createElement('td');
+      userCell.textContent = `@${person.username}`;
+      row.append(nameCell, userCell);
+      const choose = () => chooseLetterPerson(person);
+      row.addEventListener('click', choose);
+      row.addEventListener('keydown', (event) => {
+        if (event.key === 'Enter' || event.key === ' ') {
+          event.preventDefault();
+          choose();
+        }
+      });
+      body.appendChild(row);
+    });
+  };
+  search.addEventListener('input', drawRows);
+  table.append(head, body);
+  scroll.appendChild(table);
+  panel.append(title, search, scroll);
+  drawRows();
+  if (query) search.focus();
+}
+
+function chooseLetterPerson(person) {
+  if (!person || !state.activeId || state.letterChoosing) return;
+  state.letterChoosing = true;
+  els.text.value = `@${person.username}`;
+  sendText().finally(() => {
+    state.letterChoosing = false;
+  });
 }
 
 function renderHeader() {
@@ -1624,6 +1741,7 @@ async function sendText() {
     }
     adoptOutgoing(temp.id, result.message);
     refreshChats().catch(() => {});
+    if (activeChat()?.peer?.username === 'cartas') syncLetterPeople().catch(() => {});
   });
 }
 
@@ -2941,6 +3059,8 @@ document.getElementById('btn-back').addEventListener('click', async () => {
   if (state.activeId) saveDraft(state.activeId, els.text.value);
   await playChatLeave(els.shell, els.active);
   els.shell.classList.remove('chat-open');
+  hideLetterPeople();
+  if (els.text) els.text.placeholder = 'Escreva algo…';
   renderChatList();
 });
 document.getElementById('btn-search-chat').addEventListener('click', () => {

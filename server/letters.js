@@ -84,6 +84,33 @@ function findRecipient(raw, senderId) {
   );
 }
 
+function listRecipients(senderId) {
+  return getDb()
+    .prepare(
+      `SELECT id, username, display_name, avatar_path
+       FROM users
+       WHERE role = 'user' AND blocked = 0 AND id != ?
+       ORDER BY display_name COLLATE NOCASE, username COLLATE NOCASE`
+    )
+    .all(senderId)
+    .filter((user) => !chatService.isBlockedEitherWay(senderId, user.id))
+    .map((user) => ({
+      id: user.id,
+      username: user.username,
+      displayName: user.display_name,
+      avatarPath: user.avatar_path || null,
+    }));
+}
+
+function sessionState(userId) {
+  const session = sessionFor(userId);
+  const step = session && session.step ? session.step : 'recipient';
+  return {
+    step,
+    people: step === 'recipient' ? listRecipients(userId) : [],
+  };
+}
+
 function stylePrompt() {
   return [
     'Como vai ser a carta?',
@@ -104,7 +131,7 @@ function ensureWelcome(chatId, userId) {
   return [
     botSay(
       chatId,
-      'Oi, eu sou o Cartas. Escrevo uma carta para alguém e ela aparece quando a pessoa desbloquear o app.\n\nPara quem você quer enviar? Mande o nome de usuário, por exemplo @bruno.\nSe quiser parar, escreva cancelar.'
+      'Oi, eu sou o Cartas. Escrevo uma carta para alguém e ela aparece quando a pessoa desbloquear o app.\n\nPara quem você quer enviar? Toque no nome da pessoa na lista.\nSe quiser parar, escreva cancelar.'
     ),
   ];
 }
@@ -170,7 +197,7 @@ function handleUserText(chatId, userId, content) {
   const replies = [];
   if (lower === 'cancelar' || lower === 'parar') {
     clearSession(userId);
-    replies.push(botSay(chatId, 'Tudo bem, parei. Quando quiser, diga para quem é a próxima carta.'));
+    replies.push(botSay(chatId, 'Tudo bem, parei. Quando quiser, escolha na lista para quem é a próxima carta.'));
     return { handled: true, replies, letter: null };
   }
 
@@ -179,7 +206,7 @@ function handleUserText(chatId, userId, content) {
     saveSession(userId, 'recipient', null, null);
     session = sessionFor(userId);
     if (!findRecipient(text, userId)) {
-      replies.push(botSay(chatId, 'Para quem é a carta? Mande o nome de usuário da pessoa.'));
+      replies.push(botSay(chatId, 'Para quem é a carta? Toque no nome da pessoa na lista.'));
       return { handled: true, replies, letter: null };
     }
   }
@@ -187,7 +214,7 @@ function handleUserText(chatId, userId, content) {
   if (session.step === 'recipient') {
     const recipient = findRecipient(text, userId);
     if (!recipient) {
-      replies.push(botSay(chatId, 'Não achei essa pessoa. Mande o nome de usuário, como @ana.'));
+      replies.push(botSay(chatId, 'Não achei essa pessoa. Toque no nome dela na lista.'));
       return { handled: true, replies, letter: null };
     }
     if (chatService.isBlockedEitherWay(userId, recipient.id)) {
@@ -228,7 +255,7 @@ function handleUserText(chatId, userId, content) {
   }
 
   saveSession(userId, 'recipient', null, null);
-  replies.push(botSay(chatId, 'Para quem você quer enviar a carta?'));
+  replies.push(botSay(chatId, 'Para quem você quer enviar a carta? Toque no nome na lista.'));
   return { handled: true, replies, letter: null };
 }
 
@@ -240,4 +267,5 @@ module.exports = {
   pendingFor,
   openLetter,
   publicLetter,
+  sessionState,
 };

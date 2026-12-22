@@ -108,6 +108,15 @@ router.get('/letters/pending', (req, res) => {
   res.json({ letters: letters.pendingFor(req.user.id) });
 });
 
+router.get('/letters/session', (req, res) => {
+  try {
+    res.json(letters.sessionState(req.user.id));
+  } catch (err) {
+    console.error('[letters] session', err);
+    res.status(500).json({ error: 'Não foi possível carregar as pessoas da carta.' });
+  }
+});
+
 router.post('/letters/:id/open', (req, res) => {
   try {
     res.json({ letter: letters.openLetter(req.user.id, Number(req.params.id)) });

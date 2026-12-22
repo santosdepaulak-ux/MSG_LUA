@@ -137,6 +137,86 @@
   animation: letter-image-in 0.45s ease both;
 }
 
+.letter-people {
+  margin: 0 10px 8px;
+  padding: 10px 12px 12px;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: var(--panel-solid);
+  box-shadow: 0 0 24px rgba(120, 255, 190, 0.08);
+}
+
+#active-chat:has(#letter-people:not(.hidden)) #scroll-fab {
+  display: none;
+}
+
+.letter-people h3 {
+  margin: 0 0 8px;
+  font-size: 0.92rem;
+}
+
+.letter-people input {
+  width: 100%;
+  margin-bottom: 8px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--input);
+  color: var(--text);
+  padding: 8px 10px;
+}
+
+.letter-people-scroll {
+  max-height: 220px;
+  overflow: auto;
+}
+
+.letter-people table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.letter-people th,
+.letter-people td {
+  text-align: left;
+  padding: 8px 6px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+  font-size: 0.86rem;
+}
+
+.letter-people th {
+  color: var(--muted);
+  font-weight: 600;
+  font-size: 0.74rem;
+}
+
+.letter-people tbody tr {
+  cursor: pointer;
+}
+
+.letter-people tbody tr:hover,
+.letter-people tbody tr:focus {
+  background: rgba(46, 160, 110, 0.12);
+  outline: none;
+}
+
+.letter-person {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.letter-person .avatar {
+  width: 32px;
+  height: 32px;
+  flex: 0 0 auto;
+}
+
+.letter-people .muted {
+  margin: 6px 2px 0;
+  color: var(--muted);
+  font-size: 0.82rem;
+}
+
 .wish-card,
 .file-card {
   display: grid;
