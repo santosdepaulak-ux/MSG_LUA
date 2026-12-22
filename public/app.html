@@ -10,11 +10,12 @@
   <link rel="icon" href="/assets/logo.png" />
   <link rel="apple-touch-icon" href="/assets/apple-touch-icon.png" />
   <link rel="manifest" href="/manifest.webmanifest" />
-  <link rel="stylesheet" href="/css/tema.css?v=motion4" />
-  <link rel="stylesheet" href="/css/app.css?v=motion4" />
-  <link rel="stylesheet" href="/css/moments.css?v=motion4" />
-  <link rel="stylesheet" href="/css/motion.css?v=motion4" />
-  <link rel="stylesheet" href="/css/reveal.css?v=motion4" />
+  <link rel="stylesheet" href="/css/tema.css?v=lume2" />
+  <link rel="stylesheet" href="/css/app.css?v=lume2" />
+  <link rel="stylesheet" href="/css/moments.css?v=lume2" />
+  <link rel="stylesheet" href="/css/motion.css?v=lume2" />
+  <link rel="stylesheet" href="/css/reveal.css?v=lume2" />
+  <link rel="stylesheet" href="/css/lume.css?v=lume2" />
 </head>
 <body>
   <div class="app-shell" id="shell">
@@ -34,9 +35,13 @@
         <button class="icon-btn" id="btn-profile" title="Perfil" aria-label="Perfil">
           <svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="3.2"/><path d="M5 19c1.4-3 4-4.5 7-4.5S17.6 16 19 19"/></svg>
         </button>
-        <button class="lock-btn" id="btn-lock-app" type="button">Bloquear</button>
+        <button class="lock-btn" id="btn-lock-app" type="button" aria-label="Bloquear" title="Bloquear">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="11" width="12" height="9" rx="2"/><path d="M9 11V8a3 3 0 0 1 6 0v3"/></svg>
+          <span>Bloquear</span>
+        </button>
       </header>
       <div class="search">
+        <svg class="search-ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6"/><path d="M20 20l-3.5-3.5"/></svg>
         <input id="search" type="search" placeholder="Buscar conversa ou pessoa" />
       </div>
       <div class="chat-list" id="chat-list">
@@ -75,7 +80,13 @@
           <button class="icon-btn hidden" id="btn-members" title="Membros" aria-label="Membros">
             <svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="3"/><path d="M3 19c1-3 3.2-4.5 6-4.5S14 16 15 19"/><circle cx="17" cy="9" r="2.4"/><path d="M16 19c.4-1.6 1.4-2.8 3-3.4"/></svg>
           </button>
-          <button class="lock-btn" id="btn-lock-chat" type="button">Bloquear</button>
+          <button class="icon-btn" id="btn-chat-tools" title="Ações da conversa" aria-label="Ações da conversa" aria-haspopup="menu">
+            <svg viewBox="0 0 24 24"><circle cx="12" cy="5" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="12" cy="19" r="1.5"/></svg>
+          </button>
+          <button class="lock-btn" id="btn-lock-chat" type="button" aria-label="Bloquear" title="Bloquear">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="11" width="12" height="9" rx="2"/><path d="M9 11V8a3 3 0 0 1 6 0v3"/></svg>
+            <span>Bloquear</span>
+          </button>
         </header>
         <div class="chat-search hidden" id="chat-search">
           <input id="chat-search-input" type="search" placeholder="Buscar nesta conversa" autocomplete="off" />
@@ -118,6 +129,6 @@
 
   <div class="toast-stack" id="toasts"></div>
   <script src="/socket.io/socket.io.js"></script>
-  <script type="module" src="/js/chat.js?v=motion4"></script>
+  <script type="module" src="/js/chat.js?v=lume2"></script>
 </body>
 </html>

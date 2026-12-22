@@ -956,30 +956,66 @@ async function openSingleView(message) {
   }
 }
 
+const MENU_ICONS = {
+  reply: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 7L4 12l5 5"/><path d="M4 12h10a6 6 0 0 1 6 6v1"/></svg>',
+  forward: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 7l5 5-5 5"/><path d="M20 12H10a6 6 0 0 0-6 6v1"/></svg>',
+  sticker: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5h10l4 4v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2z"/><path d="M15 5v4h4"/></svg>',
+  copy: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="8" width="11" height="11" rx="2"/><path d="M5 15V6a2 2 0 0 1 2-2h9"/></svg>',
+  edit: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4l10-10-4-4L4 16v4z"/><path d="M13 7l4 4"/></svg>',
+  trash: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 7h14"/><path d="M9 7V5h6v2"/><path d="M8 7l1 12h6l1-12"/></svg>',
+  search: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6"/><path d="M20 20l-3.5-3.5"/></svg>',
+  photos: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5" width="16" height="14" rx="2"/><circle cx="9" cy="10" r="1.4"/><path d="M4 16l4.5-4 3 2.5L15 11l5 5"/></svg>',
+  mute: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9v6h3l4 3V6L9 9H6z"/><path d="M16 9l5 6M21 9l-5 6"/></svg>',
+  bell: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9v6h3l4 3V6L9 9H6z"/><path d="M16 10a3 3 0 0 1 0 4"/></svg>',
+  more: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="6" cy="12" r="1.4"/><circle cx="12" cy="12" r="1.4"/><circle cx="18" cy="12" r="1.4"/></svg>',
+  members: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3"/><path d="M3 19c1-3 3.2-4.5 6-4.5S14 16 15 19"/></svg>',
+  clock: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M12 8v4l3 2"/></svg>',
+};
+
+function menuButton(label, icon, onClick, danger) {
+  const btn = document.createElement('button');
+  btn.type = 'button';
+  btn.setAttribute('role', 'menuitem');
+  if (danger) btn.classList.add('danger');
+  btn.innerHTML = `${icon}<span>${label}</span>`;
+  btn.addEventListener('click', onClick);
+  return btn;
+}
+
+function placeMenu(menu, x, y) {
+  menu.style.left = '8px';
+  menu.style.top = '8px';
+  document.body.appendChild(menu);
+  const rect = menu.getBoundingClientRect();
+  const left = Math.max(8, Math.min(x, window.innerWidth - rect.width - 8));
+  const below = y + 8;
+  const above = y - rect.height - 8;
+  const top = below + rect.height <= window.innerHeight - 8
+    ? below
+    : Math.max(8, above);
+  menu.style.left = `${left}px`;
+  menu.style.top = `${Math.min(top, window.innerHeight - rect.height - 8)}px`;
+}
+
 function openMessageMenu(event, message) {
   document.querySelectorAll('.menu').forEach((node) => node.remove());
   const menu = document.createElement('div');
   menu.className = 'menu';
-  menu.style.left = `${event.clientX}px`;
-  menu.style.top = `${event.clientY}px`;
-  const add = (label, fn) => {
-    const btn = document.createElement('button');
-    btn.type = 'button';
-    btn.textContent = label;
-    btn.addEventListener('click', () => {
+  menu.setAttribute('role', 'menu');
+  const add = (label, icon, fn, danger) => {
+    menu.appendChild(menuButton(label, icon, () => {
       menu.remove();
       fn();
-    });
-    menu.appendChild(btn);
+    }, danger));
   };
   if (!message.deletedForAll) {
-    add('Responder', () => setReply(message));
+    add('Responder', MENU_ICONS.reply, () => setReply(message));
   }
   if (!message.deletedForAll && message.type !== 'single_view_photo') {
-    add('Encaminhar', () => openForward(message));
+    add('Encaminhar', MENU_ICONS.forward, () => openForward(message));
   }
   if (!message.deletedForAll && message.type === 'sticker') {
-    add('Adicionar às figurinhas', async () => {
+    add('Adicionar às figurinhas', MENU_ICONS.sticker, async () => {
       try {
         await api('/api/stickers/save', { method: 'POST', json: { messageId: message.id } });
         toast('Figurinha adicionada.');
@@ -989,22 +1025,19 @@ function openMessageMenu(event, message) {
     });
   }
   if (message.type === 'text' && message.content && !message.deletedForAll) {
-    add('Copiar texto', async () => {
+    add('Copiar texto', MENU_ICONS.copy, async () => {
       await navigator.clipboard.writeText(message.content);
       toast('Texto copiado.');
     });
   }
   if (message.senderId === state.me.id && message.type === 'text' && !message.deletedForAll && typeof message.id === 'number') {
-    add('Editar', () => startEdit(message));
+    add('Editar', MENU_ICONS.edit, () => startEdit(message));
   }
   if (message.senderId === state.me.id && !message.deletedForAll) {
-    add('Apagar para todos', () => deleteMessage(message, 'all'));
+    add('Apagar para todos', MENU_ICONS.trash, () => deleteMessage(message, 'all'), true);
   }
-  add('Apagar para mim', () => deleteMessage(message, 'me'));
-  document.body.appendChild(menu);
-  const rect = menu.getBoundingClientRect();
-  menu.style.left = `${Math.max(8, Math.min(event.clientX, window.innerWidth - rect.width - 8))}px`;
-  menu.style.top = `${Math.max(8, Math.min(event.clientY, window.innerHeight - rect.height - 8))}px`;
+  add('Apagar para mim', MENU_ICONS.trash, () => deleteMessage(message, 'me'), true);
+  placeMenu(menu, event.clientX, event.clientY);
   const closer = (ev) => {
     if (!menu.contains(ev.target)) {
       menu.remove();
@@ -1210,6 +1243,7 @@ async function sendText() {
   if (!content || !state.activeId) return;
   const replyToId = state.replyTo ? state.replyTo.id : null;
   els.text.value = '';
+  document.getElementById('composer')?.classList.remove('has-text');
   saveDraft(state.activeId, '');
   resizeComposer();
   clearReply();
@@ -1262,16 +1296,30 @@ function openSheet(title, bodyBuilder) {
   closeBtn.className = 'ghost';
   closeBtn.type = 'button';
   closeBtn.textContent = 'Fechar';
+  const handle = document.createElement('div');
+  handle.className = 'sheet-handle';
+  handle.setAttribute('aria-hidden', 'true');
   const close = () => {
-    backdrop.remove();
-    document.removeEventListener('keydown', onKey);
+    if (backdrop.classList.contains('is-leaving')) return;
+    const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const finish = () => {
+      backdrop.remove();
+      document.removeEventListener('keydown', onKey);
+    };
+    if (reduced) {
+      finish();
+      return;
+    }
+    backdrop.classList.add('is-leaving');
+    sheet.classList.add('is-leaving');
+    setTimeout(finish, 170);
   };
   const onKey = (event) => {
     if (event.key === 'Escape') close();
   };
   closeBtn.addEventListener('click', close);
   head.append(heading, closeBtn);
-  sheet.appendChild(head);
+  sheet.append(handle, head);
   bodyBuilder(sheet, close);
   backdrop.appendChild(sheet);
   backdrop.addEventListener('click', (event) => {
@@ -1718,12 +1766,37 @@ async function openProfile() {
         sessionsList.textContent = err.message;
       }
     })();
+    const hero = document.createElement('div');
+    hero.className = 'profile-hero';
+    hero.append(avatar, file, fileLabel, userLine, stats);
+    const block = (title, nodes) => {
+      const wrap = document.createElement('section');
+      wrap.className = 'profile-block';
+      const heading = document.createElement('h4');
+      heading.textContent = title;
+      wrap.append(heading, ...nodes);
+      return wrap;
+    };
+    const nameActions = document.createElement('div');
+    nameActions.className = 'profile-actions';
+    nameActions.append(saveName);
+    const passActions = document.createElement('div');
+    passActions.className = 'profile-actions';
+    passActions.append(savePass);
+    const lockActions = document.createElement('div');
+    lockActions.className = 'profile-actions';
+    lockActions.append(saveLock, removeLock);
+    const accountActions = document.createElement('div');
+    accountActions.className = 'profile-actions';
+    accountActions.append(switchAccount, logout);
     sheet.append(
-      avatar, file, fileLabel, userLine, stats, name, saveName, current, next, savePass,
-      lockTitle, lockPass, lockCode, lockConfirm, saveLock, removeLock,
-      sound, desktop, theme, notifyBtn, install,
-      sessionsTitle, sessionsHelp, sessionsList,
-      switchAccount, logout
+      hero,
+      block('Nome', [name, nameActions]),
+      block('Senha', [current, next, passActions]),
+      block('Código do aparelho', [lockTitle, lockPass, lockCode, lockConfirm, lockActions]),
+      block('Avisos e aparência', [sound, desktop, theme, notifyBtn, install]),
+      block('Sessões ativas', [sessionsHelp, sessionsList]),
+      block('Conta', [accountActions])
     );
   });
 }
@@ -1737,7 +1810,7 @@ function check(label, value, onChange) {
   box.addEventListener('change', () => onChange(box.checked).catch((err) => toast(err.message, 'error')));
   const span = document.createElement('span');
   span.textContent = label;
-  row.append(box, span);
+  row.append(span, box);
   return row;
 }
 
@@ -2271,39 +2344,92 @@ async function setMuteDuration(duration) {
   }
 }
 
-document.getElementById('btn-mute').addEventListener('click', (event) => {
+function openMuteMenu(anchor) {
   const chat = activeChat();
-  if (!chat) return;
+  if (!chat || !anchor) return;
   closeMuteMenu();
   const menu = document.createElement('div');
   menu.className = 'mute-menu';
-  const rect = event.currentTarget.getBoundingClientRect();
-  menu.style.top = `${Math.min(window.innerHeight - 220, rect.bottom + 6)}px`;
-  menu.style.right = `${Math.max(8, window.innerWidth - rect.right)}px`;
+  menu.setAttribute('role', 'menu');
+  const kicker = document.createElement('div');
+  kicker.className = 'menu-kicker';
+  kicker.textContent = chat.muted ? 'Notificações' : 'Silenciar conversa';
+  menu.appendChild(kicker);
+  const rect = anchor.getBoundingClientRect();
   const options = chat.muted
-    ? [['off', 'Ativar notificações']]
+    ? [['off', 'Ativar notificações', MENU_ICONS.bell]]
     : [
-      ['8h', 'Silenciar por 8 horas'],
-      ['1d', 'Silenciar por 1 dia'],
-      ['always', 'Silenciar sempre'],
+      ['8h', 'Silenciar por 8 horas', MENU_ICONS.clock],
+      ['1d', 'Silenciar por 1 dia', MENU_ICONS.mute],
+      ['always', 'Silenciar sempre', MENU_ICONS.mute],
     ];
   if (chat.muted) {
-    options.push(['8h', 'Trocar para 8 horas'], ['1d', 'Trocar para 1 dia'], ['always', 'Manter sempre']);
+    options.push(
+      ['8h', 'Trocar para 8 horas', MENU_ICONS.clock],
+      ['1d', 'Trocar para 1 dia', MENU_ICONS.mute],
+      ['always', 'Manter sempre', MENU_ICONS.mute]
+    );
   }
-  options.forEach(([duration, label]) => {
-    const btn = document.createElement('button');
-    btn.type = 'button';
-    btn.textContent = label;
-    btn.addEventListener('click', async () => {
+  options.forEach(([duration, label, icon]) => {
+    menu.appendChild(menuButton(label, icon, async () => {
       closeMuteMenu();
       await setMuteDuration(duration);
-    });
-    menu.appendChild(btn);
+    }));
   });
   document.body.appendChild(menu);
+  const box = menu.getBoundingClientRect();
+  menu.style.top = `${Math.max(8, Math.min(window.innerHeight - box.height - 8, rect.bottom + 8))}px`;
+  menu.style.left = `${Math.max(8, Math.min(window.innerWidth - box.width - 8, rect.right - box.width))}px`;
   const dismiss = (ev) => {
-    if (ev.target.closest('.mute-menu, #btn-mute')) return;
+    if (ev.target.closest('.mute-menu, #btn-mute, #btn-chat-tools')) return;
     closeMuteMenu();
+    document.removeEventListener('click', dismiss);
+  };
+  setTimeout(() => document.addEventListener('click', dismiss), 0);
+}
+
+document.getElementById('btn-mute').addEventListener('click', (event) => {
+  openMuteMenu(event.currentTarget);
+});
+
+function closeActionMenu() {
+  document.querySelectorAll('.action-menu').forEach((node) => node.remove());
+}
+
+document.getElementById('btn-chat-tools').addEventListener('click', (event) => {
+  const chat = activeChat();
+  if (!chat) return;
+  const existing = document.querySelector('.action-menu');
+  closeActionMenu();
+  closeMuteMenu();
+  if (existing) return;
+  const menu = document.createElement('div');
+  menu.className = 'action-menu';
+  menu.setAttribute('role', 'menu');
+  const anchor = event.currentTarget;
+  const run = (fn) => () => {
+    closeActionMenu();
+    fn();
+  };
+  menu.append(
+    menuButton('Buscar na conversa', MENU_ICONS.search, run(() => document.getElementById('btn-search-chat').click())),
+    menuButton('Fotos da conversa', MENU_ICONS.photos, run(() => openGallery())),
+    menuButton(chat.muted ? 'Notificações' : 'Silenciar', chat.muted ? MENU_ICONS.bell : MENU_ICONS.mute, run(() => openMuteMenu(anchor))),
+    menuButton('Opções da conversa', MENU_ICONS.more, run(() => openChatOptions()))
+  );
+  if (chat.type === 'group') {
+    menu.appendChild(menuButton('Membros', MENU_ICONS.members, run(() => openMembers())));
+  }
+  document.body.appendChild(menu);
+  const rect = anchor.getBoundingClientRect();
+  const box = menu.getBoundingClientRect();
+  menu.style.position = 'fixed';
+  menu.style.zIndex = '90';
+  menu.style.top = `${Math.max(8, Math.min(window.innerHeight - box.height - 8, rect.bottom + 8))}px`;
+  menu.style.left = `${Math.max(8, Math.min(window.innerWidth - box.width - 8, rect.right - box.width))}px`;
+  const dismiss = (ev) => {
+    if (ev.target.closest('.action-menu, #btn-chat-tools')) return;
+    closeActionMenu();
     document.removeEventListener('click', dismiss);
   };
   setTimeout(() => document.addEventListener('click', dismiss), 0);
@@ -2493,6 +2619,9 @@ els.text.addEventListener('focus', () => {
   fitVisibleArea();
   resizeComposer();
   keepLatestVisible();
+});
+els.text.addEventListener('input', () => {
+  document.getElementById('composer')?.classList.toggle('has-text', Boolean(els.text.value.trim()));
 });
 async function sendSticker(sticker) {
   if (!state.activeId) return;
