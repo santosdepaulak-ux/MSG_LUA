@@ -253,6 +253,22 @@ function applySchema(database) {
   if (!memberCols.includes('wallpaper')) {
     database.exec("ALTER TABLE chat_members ADD COLUMN wallpaper TEXT NOT NULL DEFAULT 'none'");
   }
+  const chatColsNow = database.prepare('PRAGMA table_info(chats)').all().map((c) => c.name);
+  if (!chatColsNow.includes('pinned_message_id')) {
+    database.exec('ALTER TABLE chats ADD COLUMN pinned_message_id INTEGER');
+  }
+  database.exec(`
+    CREATE TABLE IF NOT EXISTS message_reactions (
+      message_id INTEGER NOT NULL,
+      user_id INTEGER NOT NULL,
+      emoji TEXT NOT NULL,
+      created_at TEXT NOT NULL,
+      PRIMARY KEY (message_id, user_id),
+      FOREIGN KEY (message_id) REFERENCES messages(id),
+      FOREIGN KEY (user_id) REFERENCES users(id)
+    );
+    CREATE INDEX IF NOT EXISTS idx_reactions_message ON message_reactions(message_id);
+  `);
   database.exec(`
     CREATE TABLE IF NOT EXISTS stickers (
       id INTEGER PRIMARY KEY AUTOINCREMENT,

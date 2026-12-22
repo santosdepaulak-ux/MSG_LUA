@@ -241,6 +241,30 @@ router.post('/:id/forward', (req, res) => {
   }
 });
 
+router.post('/:id/react', (req, res) => {
+  try {
+    const messageId = Number(req.params.id);
+    if (!Number.isInteger(messageId) || messageId < 1) {
+      return res.status(400).json({ error: 'Mensagem inválida.' });
+    }
+    const message = chatService.setReaction(messageId, req.user.id, req.body && req.body.emoji);
+    const io = req.app.get('io');
+    if (io) {
+      chatService.memberIds(message.chat_id).forEach((memberId) => {
+        io.to(`user:${memberId}`).emit('message:reaction', {
+          chatId: message.chat_id,
+          messageId: message.id,
+          reactions: chatService.reactionsFor(message.id, memberId),
+        });
+      });
+    }
+    res.json({ reactions: chatService.reactionsFor(message.id, req.user.id) });
+  } catch (err) {
+    console.error('[messages] react', err);
+    res.status(err.status || 500).json({ error: err.status ? err.message : 'Não foi possível reagir.' });
+  }
+});
+
 router.post('/:id/edit', (req, res) => {
   try {
     const messageId = Number(req.params.id);
@@ -295,6 +319,11 @@ router.post('/:id/delete', (req, res) => {
           chatId: dbMessage.chat_id,
           messageId: dbMessage.id,
           scope: 'all',
+        });
+        const chat = chatService.getChat(dbMessage.chat_id);
+        io.to(`chat:${dbMessage.chat_id}`).emit('chat:pinned', {
+          chatId: dbMessage.chat_id,
+          pinned: chatService.pinnedPayload(chat, req.user.id),
         });
       }
       return res.json({ ok: true });

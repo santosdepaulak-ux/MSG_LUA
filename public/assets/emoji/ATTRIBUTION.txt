@@ -1,0 +1,9 @@
+Noto Animated Emoji
+Copyright Google LLC
+https://googlefonts.github.io/noto-emoji-animation/
+
+Licensed under the Creative Commons Attribution 4.0 International License.
+https://creativecommons.org/licenses/by/4.0/
+
+The animations in this folder were resized and recompressed for Lua.
+The full license text is in LICENSE.txt.

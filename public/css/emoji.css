@@ -1,0 +1,292 @@
+.emoji-pop.emoji-sheet {
+  position: absolute;
+  left: 10px;
+  right: auto;
+  bottom: 68px;
+  width: min(460px, calc(100% - 20px));
+  max-width: 460px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px;
+  grid-template-columns: none;
+  background: color-mix(in srgb, var(--panel-solid) 94%, transparent);
+  border: 1px solid var(--line);
+  border-radius: 22px;
+  box-shadow: var(--shadow);
+  backdrop-filter: blur(16px);
+  z-index: 24;
+  animation: lua-menu-pop 0.2s var(--ease-out, ease) both;
+}
+
+.emoji-sheet-head {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.emoji-sheet-head input {
+  flex: 1;
+  min-width: 0;
+  border: 1px solid var(--line);
+  background: var(--input);
+  color: var(--text);
+  border-radius: 999px;
+  padding: 8px 12px;
+  font: inherit;
+}
+
+.emoji-cats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding-bottom: 2px;
+}
+
+.emoji-cats::-webkit-scrollbar { display: none; }
+
+.emoji-cats button {
+  flex: 0 0 auto;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  border-radius: 999px;
+  padding: 6px 10px;
+  font: inherit;
+  font-size: 0.78rem;
+}
+
+.emoji-cats button.on {
+  background: var(--accent-soft);
+  color: var(--text);
+}
+
+.emoji-grid {
+  display: grid;
+  grid-template-columns: repeat(8, minmax(0, 1fr));
+  gap: 2px;
+  max-height: 248px;
+  overflow: auto;
+  padding: 2px;
+}
+
+.emoji-grid button {
+  border: 0;
+  background: transparent;
+  border-radius: 12px;
+  min-height: 42px;
+  display: grid;
+  place-items: center;
+  font-size: 1.35rem;
+  cursor: pointer;
+  transition: transform 0.14s ease, background 0.14s ease;
+}
+
+.emoji-grid button:hover,
+.emoji-grid button:focus-visible {
+  background: var(--accent-soft);
+  transform: translateY(-1px) scale(1.08);
+}
+
+.emoji-grid img,
+.emoji-preview {
+  width: 32px;
+  height: 32px;
+  object-fit: contain;
+  pointer-events: none;
+}
+
+.emoji-empty,
+.emoji-credit {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.75rem;
+}
+
+.emoji-credit a { color: inherit; }
+
+.inline-emoji {
+  width: 1.35em;
+  height: 1.35em;
+  vertical-align: -0.28em;
+  object-fit: contain;
+}
+
+.bubble.jumbo {
+  background: transparent !important;
+  border-color: transparent !important;
+  box-shadow: none !important;
+  padding-bottom: 4px;
+}
+
+.jumbo-emoji {
+  display: flex;
+  gap: 4px;
+  align-items: center;
+  padding: 2px 2px 0;
+}
+
+.jumbo-emoji img {
+  width: 72px;
+  height: 72px;
+  object-fit: contain;
+  filter: drop-shadow(0 8px 14px rgba(0, 0, 0, 0.22));
+  animation: emoji-pop-in 0.42s cubic-bezier(0.2, 0.9, 0.2, 1) both;
+}
+
+.jumbo-emoji span {
+  font-size: 3.4rem;
+  line-height: 1;
+}
+
+.jumbo-emoji img:nth-child(2) { animation-delay: 0.05s; }
+.jumbo-emoji img:nth-child(3) { animation-delay: 0.1s; }
+
+@keyframes emoji-pop-in {
+  from { opacity: 0; transform: scale(0.4) rotate(-8deg); }
+  to { opacity: 1; transform: none; }
+}
+
+.react-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 6px;
+}
+
+.react-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  border: 1px solid var(--line);
+  background: color-mix(in srgb, var(--panel-solid) 80%, transparent);
+  color: var(--text);
+  border-radius: 999px;
+  padding: 2px 7px 2px 4px;
+  font: inherit;
+  font-size: 0.78rem;
+  cursor: pointer;
+}
+
+.react-chip.mine {
+  border-color: color-mix(in srgb, var(--accent) 70%, var(--line));
+  background: var(--accent-soft);
+}
+
+.react-chip img {
+  width: 18px;
+  height: 18px;
+  object-fit: contain;
+}
+
+.react-tray {
+  position: fixed;
+  z-index: 40;
+  display: flex;
+  gap: 2px;
+  padding: 6px;
+  border-radius: 999px;
+  background: var(--panel-solid);
+  border: 1px solid var(--line);
+  box-shadow: var(--shadow);
+  animation: lua-menu-pop 0.16s ease both;
+}
+
+.react-tray button {
+  width: 36px;
+  height: 36px;
+  border: 0;
+  background: transparent;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+}
+
+.react-tray button:hover { background: var(--accent-soft); transform: scale(1.08); }
+.react-tray img { width: 26px; height: 26px; object-fit: contain; }
+
+.pin-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: calc(100% - 20px);
+  margin: 8px 10px 0;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-left: 3px solid var(--accent);
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--accent-soft) 80%, var(--panel-solid));
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+  animation: pin-drop 0.28s ease both;
+}
+
+.pin-bar.hidden { display: none; }
+
+.pin-bar small {
+  display: block;
+  color: var(--accent);
+  font-size: 0.72rem;
+}
+
+.pin-bar span {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 100%;
+}
+
+@keyframes pin-drop {
+  from { opacity: 0; transform: translateY(-6px); }
+  to { opacity: 1; transform: none; }
+}
+
+.unread-divider {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 10px 8px 6px;
+  color: var(--accent);
+  font-size: 0.75rem;
+  letter-spacing: 0.02em;
+}
+
+.unread-divider::before,
+.unread-divider::after {
+  content: "";
+  flex: 1;
+  height: 1px;
+  background: color-mix(in srgb, var(--accent) 45%, transparent);
+}
+
+.preview.typing-preview { color: var(--accent); }
+
+.bubble.react-pop .react-row { animation: emoji-pop-in 0.28s ease both; }
+
+@media (max-width: 720px) {
+  .emoji-pop.emoji-sheet {
+    left: 6px;
+    right: 6px;
+    width: auto;
+    max-width: none;
+    bottom: 62px;
+  }
+  .emoji-grid {
+    grid-template-columns: repeat(7, minmax(0, 1fr));
+    max-height: 34vh;
+  }
+  .jumbo-emoji img { width: 64px; height: 64px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .emoji-pop.emoji-sheet,
+  .jumbo-emoji img,
+  .pin-bar,
+  .react-tray,
+  .bubble.react-pop .react-row {
+    animation: none !important;
+  }
+}

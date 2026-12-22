@@ -151,4 +151,29 @@ router.delete('/:id/members/:userId', (req, res) => {
   }
 });
 
+router.post('/:id/pin', (req, res) => {
+  try {
+    const chatId = Number(req.params.id);
+    if (!chatService.isMember(chatId, req.user.id)) {
+      return res.status(404).json({ error: 'Conversa não encontrada.' });
+    }
+    const raw = req.body ? req.body.messageId : null;
+    const messageId = raw == null || raw === '' ? null : Number(raw);
+    if (messageId != null && (!Number.isInteger(messageId) || messageId < 1)) {
+      return res.status(400).json({ error: 'Mensagem inválida.' });
+    }
+    const chat = chatService.setPinnedMessage(chatId, req.user.id, messageId);
+    const pinned = chatService.pinnedPayload(chat, req.user.id);
+    const io = req.app.get('io');
+    if (io) {
+      io.to(`chat:${chatId}`).emit('chat:pinned', { chatId, pinned });
+      io.to(`chat:${chatId}`).emit('chat:updated', { chatId });
+    }
+    res.json({ pinned });
+  } catch (err) {
+    console.error('[chats] pin', err);
+    res.status(err.status || 500).json({ error: err.status ? err.message : 'Não foi possível fixar a mensagem.' });
+  }
+});
+
 module.exports = router;

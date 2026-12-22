@@ -9,6 +9,7 @@ Aplicativo de mensagens no estilo WhatsApp Web. Roda na sua máquina com Node.js
 - Mensagens de texto, fotos, áudios e fotos de visualização única
 - Confirmações de entrega e leitura, silêncio por conversa e preferências
 - Mensagens apagadas e arquivos de visualização única, preservados para o painel administrativo
+- Reações nas mensagens e a mensagem fixada de cada conversa
 
 A fonte da verdade é o banco `data/app.db`. O navegador só guarda o token de sessão.
 
@@ -58,7 +59,10 @@ No perfil, cada pessoa pode criar um código numérico de bloqueio. Com o códig
 8. Use o sino no cabeçalho para silenciar a conversa por 8 horas, 1 dia ou sempre. A preferência continua depois de reiniciar.
 9. No menu **⋯** da conversa: papel de parede só para você e mensagens temporárias (30s, 1h, 1 dia ou 7 dias). No celular esse menu também reúne busca, fotos e silêncio. Toque numa mensagem para abrir o menu com ícones. Role para cima para carregar o histórico antigo; links ganham prévia automática.
 10. Segure o microfone para gravar áudio no estilo WhatsApp (solte para enviar, arraste para fora para cancelar). Figurinhas ficam no botão ao lado do emoji.
-11. No perfil, altere nome, foto, senha, som e tema. Veja e encerre **sessões ativas** em outros aparelhos. Use **Trocar de conta** para entrar na outra conta, por exemplo a de administrador, e voltar depois sem perder as duas sessões neste aparelho. **Sair** encerra só a conta atual.
+11. O botão de emoji abre um pacote animado, com busca e categorias. Uma mensagem só com um a três emojis aparece grande e animada. Toque duas vezes numa mensagem para reagir com coração, ou use **Reagir** no menu. A reação fica salva para todo mundo da conversa. **Fixar** deixa a mensagem no topo; toque na faixa para ir até ela. Ao abrir uma conversa com mensagens novas, uma faixa marca onde começam as não lidas. Em grupo, o aviso de digitação junta os nomes de quem está escrevendo.
+
+Os emojis animados são o Noto Animated Emoji, do Google, sob a licença Creative Commons Attribution 4.0. As animações foram redimensionadas para o Lua. A origem está em https://googlefonts.github.io/noto-emoji-animation/ e o texto da licença em `public/assets/emoji/LICENSE.txt`.
+12. No perfil, altere nome, foto, senha, som e tema. Veja e encerre **sessões ativas** em outros aparelhos. Use **Trocar de conta** para entrar na outra conta, por exemplo a de administrador, e voltar depois sem perder as duas sessões neste aparelho. **Sair** encerra só a conta atual.
 
 ## Painel administrativo
 

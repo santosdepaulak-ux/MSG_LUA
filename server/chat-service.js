@@ -222,6 +222,7 @@ function listChatsForUser(userId) {
       mutedUntil: muted ? chat.muted_until : null,
       wallpaper: chat.wallpaper || 'none',
       disappearSeconds: Number(chat.disappear_seconds) || 0,
+      pinned: pinnedPayload(chat, userId),
       unread: unreadCount(chat.id, userId, chat.last_read_at),
       lastMessage: last
         ? {
@@ -312,7 +313,112 @@ function serializeMessage(message, viewerId) {
       seenAt: r.seen_at,
     })),
     singleView,
+    reactions: deletedForAll ? [] : reactionsFor(message.id, viewerId),
   };
+}
+
+function cleanReactionEmoji(value) {
+  const emoji = String(value || '').trim();
+  if (!emoji || emoji.length > 24) return null;
+  if (/[<>&"'`\\\u0000-\u001f]/.test(emoji)) return null;
+  if (!/\p{Extended_Pictographic}/u.test(emoji)) return null;
+  return emoji;
+}
+
+function reactionsFor(messageId, viewerId) {
+  const rows = getDb()
+    .prepare(
+      `SELECT r.emoji, r.user_id, u.display_name
+       FROM message_reactions r
+       JOIN users u ON u.id = r.user_id
+       WHERE r.message_id = ?
+       ORDER BY r.created_at ASC, r.user_id ASC`
+    )
+    .all(messageId);
+  const groups = [];
+  const index = new Map();
+  rows.forEach((row) => {
+    let group = index.get(row.emoji);
+    if (!group) {
+      group = { emoji: row.emoji, count: 0, mine: false, people: [] };
+      index.set(row.emoji, group);
+      groups.push(group);
+    }
+    group.count += 1;
+    group.people.push(row.display_name);
+    if (row.user_id === viewerId) group.mine = true;
+  });
+  return groups;
+}
+
+function setReaction(messageId, userId, rawEmoji) {
+  const emoji = cleanReactionEmoji(rawEmoji);
+  if (!emoji) {
+    const err = new Error('Escolha um emoji para reagir.');
+    err.status = 400;
+    throw err;
+  }
+  const db = getDb();
+  const message = db.prepare('SELECT * FROM messages WHERE id = ?').get(messageId);
+  if (!message || !isMember(message.chat_id, userId)) {
+    const err = new Error('Mensagem não encontrada.');
+    err.status = 404;
+    throw err;
+  }
+  if (message.deleted_for_all) {
+    const err = new Error('Não é possível reagir a uma mensagem apagada.');
+    err.status = 400;
+    throw err;
+  }
+  const existing = db
+    .prepare('SELECT emoji FROM message_reactions WHERE message_id = ? AND user_id = ?')
+    .get(messageId, userId);
+  if (existing && existing.emoji === emoji) {
+    db.prepare('DELETE FROM message_reactions WHERE message_id = ? AND user_id = ?').run(messageId, userId);
+  } else {
+    db.prepare(
+      `INSERT INTO message_reactions (message_id, user_id, emoji, created_at)
+       VALUES (?, ?, ?, ?)
+       ON CONFLICT(message_id, user_id) DO UPDATE SET emoji = excluded.emoji, created_at = excluded.created_at`
+    ).run(messageId, userId, emoji, nowIso());
+  }
+  return message;
+}
+
+function pinnedPayload(chat, viewerId) {
+  if (!chat || !chat.pinned_message_id) return null;
+  const message = getDb()
+    .prepare('SELECT * FROM messages WHERE id = ? AND chat_id = ?')
+    .get(chat.pinned_message_id, chat.id);
+  if (!message || message.deleted_for_all) return null;
+  const sender = getUserById(message.sender_id);
+  return {
+    id: message.id,
+    preview: previewFor(message, viewerId),
+    senderName: sender ? sender.display_name : 'Mensagem',
+  };
+}
+
+function setPinnedMessage(chatId, userId, messageId) {
+  if (!isMember(chatId, userId)) {
+    const err = new Error('Conversa não encontrada.');
+    err.status = 404;
+    throw err;
+  }
+  const db = getDb();
+  if (messageId == null || messageId === '') {
+    db.prepare('UPDATE chats SET pinned_message_id = NULL WHERE id = ?').run(chatId);
+    return getChat(chatId);
+  }
+  const id = Number(messageId);
+  const message = db.prepare('SELECT * FROM messages WHERE id = ? AND chat_id = ?').get(id, chatId);
+  if (!message || message.deleted_for_all) {
+    const err = new Error('Mensagem não encontrada.');
+    err.status = 404;
+    throw err;
+  }
+  db.prepare('UPDATE chats SET pinned_message_id = ? WHERE id = ?').run(id, chatId);
+  return getChat(chatId);
 }
 
 function safeJson(value) {
@@ -607,6 +713,11 @@ function deleteForAll(message, actorId) {
   const db = getDb();
   withTransaction(() => {
     db.prepare('UPDATE messages SET deleted_for_all = 1 WHERE id = ?').run(message.id);
+    db.prepare('DELETE FROM message_reactions WHERE message_id = ?').run(message.id);
+    db.prepare('UPDATE chats SET pinned_message_id = NULL WHERE id = ? AND pinned_message_id = ?').run(
+      message.chat_id,
+      message.id
+    );
     db.prepare(
       `INSERT INTO deleted_messages_log
         (message_id, chat_id, original_sender_id, original_type, original_content, attachment_path, deleted_by, deleted_for_all, deleted_at)
@@ -789,4 +900,8 @@ module.exports = {
   markSingleViewSeen,
   safeJson,
   replyPreview,
+  setReaction,
+  reactionsFor,
+  setPinnedMessage,
+  pinnedPayload,
 };
