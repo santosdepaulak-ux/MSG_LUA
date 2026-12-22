@@ -86,7 +86,19 @@ router.get('/media/:kind/:filename', requireUnlocked, (req, res) => {
     if (message.deleted_for_all) {
       return res.status(404).json({ error: 'Arquivo não encontrado.' });
     }
-    sendFile(req, res, filePath, mimeForUpload(kind, filePath));
+    const downloadName = kind === 'files' ? filename : null;
+    if (kind === 'files') {
+      const named = getDb().prepare('SELECT content FROM messages WHERE attachment_path = ?').get(relative);
+      let pretty = filename;
+      try {
+        const data = JSON.parse((named && named.content) || '{}');
+        if (data.name) pretty = String(data.name).replace(/["\r\n]/g, '_').slice(0, 120);
+      } catch {
+        pretty = filename;
+      }
+      return sendFile(req, res, filePath, mimeForUpload(kind, filePath), pretty);
+    }
+    sendFile(req, res, filePath, mimeForUpload(kind, filePath), downloadName);
   } catch (err) {
     console.error('[uploads] media', err);
     res.status(500).json({ error: 'Não foi possível abrir o arquivo.' });

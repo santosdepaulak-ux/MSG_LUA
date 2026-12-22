@@ -28,6 +28,14 @@ router.post('/direct', (req, res) => {
   try {
     const otherId = Number(req.body.userId);
     const chat = chatService.ensureDirectChat(req.user.id, otherId);
+    const letters = require('../letters');
+    if (letters.isLetterChat(chat.id, req.user.id)) {
+      const replies = letters.ensureWelcome(chat.id, req.user.id);
+      const io = req.app.get('io');
+      replies.forEach((message) => {
+        if (io && typeof req.app.get('broadcastMessage') === 'function') req.app.get('broadcastMessage')(message);
+      });
+    }
     const chats = chatService.listChatsForUser(req.user.id);
     res.json({ chat: chats.find((item) => item.id === chat.id) || { id: chat.id } });
   } catch (err) {
@@ -215,6 +223,61 @@ router.post('/:id/pin', (req, res) => {
   } catch (err) {
     console.error('[chats] pin', err);
     res.status(err.status || 500).json({ error: err.status ? err.message : 'Não foi possível fixar a mensagem.' });
+  }
+});
+
+router.post('/:id/pin-chat', (req, res) => {
+  try {
+    const chatId = Number(req.params.id);
+    if (!chatService.isMember(chatId, req.user.id)) {
+      return res.status(404).json({ error: 'Conversa não encontrada.' });
+    }
+    const pinned = chatService.setChatPinned(chatId, req.user.id, Boolean(req.body && req.body.pinned));
+    res.json({ pinned });
+  } catch (err) {
+    console.error('[chats] pin-chat', err);
+    res.status(500).json({ error: 'Não foi possível fixar a conversa.' });
+  }
+});
+
+router.post('/:id/unread', (req, res) => {
+  try {
+    const chatId = Number(req.params.id);
+    if (!chatService.isMember(chatId, req.user.id)) {
+      return res.status(404).json({ error: 'Conversa não encontrada.' });
+    }
+    const unread = chatService.setMarkedUnread(chatId, req.user.id, req.body && req.body.unread !== false);
+    res.json({ unread });
+  } catch (err) {
+    console.error('[chats] unread', err);
+    res.status(500).json({ error: 'Não foi possível marcar a conversa.' });
+  }
+});
+
+router.post('/:id/lock', (req, res) => {
+  try {
+    const chatId = Number(req.params.id);
+    if (!chatService.isMember(chatId, req.user.id)) {
+      return res.status(404).json({ error: 'Conversa não encontrada.' });
+    }
+    const locked = chatService.setChatLocked(chatId, req.user.id, Boolean(req.body && req.body.locked));
+    res.json({ locked });
+  } catch (err) {
+    console.error('[chats] lock', err);
+    res.status(err.status || 500).json({ error: err.status ? err.message : 'Não foi possível trancar a conversa.' });
+  }
+});
+
+router.post('/:id/unlock-chat', (req, res) => {
+  try {
+    const chatId = Number(req.params.id);
+    if (!chatService.isMember(chatId, req.user.id)) {
+      return res.status(404).json({ error: 'Conversa não encontrada.' });
+    }
+    chatService.unlockChatWithCode(chatId, req.user.id, req.body && req.body.code);
+    res.json({ ok: true });
+  } catch (err) {
+    res.status(err.status || 500).json({ error: err.status ? err.message : 'Não foi possível abrir a conversa.' });
   }
 });
 

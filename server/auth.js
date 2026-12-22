@@ -144,6 +144,7 @@ function publicUser(user) {
     blocked: Boolean(user.blocked),
     lockEnabled: Boolean(user.lock_hash),
     statusText: user.status_text || '',
+    lastSeenHidden: user.last_seen_privacy === 'nobody',
   };
 }
 

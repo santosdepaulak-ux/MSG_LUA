@@ -14,6 +14,8 @@ import { playBubbleMotion, flySendPlane, pulseNode, popTicks } from './motion.js
 import { EMOJI_PACK, EMOJI_CREDIT, lookupEmoji, emojiSrc } from './emoji-pack.js';
 import { createCalls } from './calls.js';
 import { dismissLayer, dismissLayers, playAppEnter, playChatLeave, playLockVeil, playUnlockBloom } from './glow.js';
+import { playMoonHeart } from './ritual.js';
+import { showLetter, showPendingLetters } from './letters.js';
 
 const state = {
   me: null,
@@ -138,6 +140,7 @@ async function boot() {
     playAppEnter();
     await refreshChats();
     connect();
+    await revealPendingLetters();
     await ensureNotificationPermission();
     const wanted = Number(new URLSearchParams(location.search).get('chat'));
     if (wanted) openChat(wanted);
@@ -236,6 +239,18 @@ function renderChatList() {
       mute.innerHTML = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M6 9v6h3l4 3V6L9 9H6z"/><path d="M16 9l5 6M21 9l-5 6"/></svg>';
       side.appendChild(mute);
     }
+    if (chat.chatPinned) {
+      const pin = document.createElement('div');
+      pin.className = 'pin-mark';
+      pin.textContent = 'Fixada';
+      side.appendChild(pin);
+    }
+    if (chat.locked) {
+      const lock = document.createElement('div');
+      lock.className = 'lock-mark';
+      lock.textContent = 'Trancada';
+      side.appendChild(lock);
+    }
     if (chat.unread) {
       const unread = document.createElement('div');
       unread.className = 'unread';
@@ -255,6 +270,9 @@ function connect() {
     calls.onSignal(payload).catch(() => {});
   });
   state.socket.on('connect_error', () => toast('Sem conexão em tempo real.', 'error'));
+  state.socket.on('letter:new', () => {
+    revealPendingLetters().catch(() => {});
+  });
   state.socket.on('disconnect', () => {
     if (calls.active()) calls.hangup(false);
   });
@@ -360,6 +378,7 @@ function connect() {
       if (chat.peer && chat.peer.id === payload.userId) {
         chat.peer.online = payload.online;
         chat.peer.lastSeenAt = payload.lastSeenAt;
+        if (payload.lastSeenHidden !== undefined) chat.peer.lastSeenHidden = payload.lastSeenHidden;
         if (payload.statusText !== undefined) chat.peer.statusText = payload.statusText;
       }
       chat.members.forEach((member) => {
@@ -515,7 +534,95 @@ async function onIncoming(message) {
   });
 }
 
+function chatUnlockKey(chatId) {
+  return `lua_chat_${chatId}`;
+}
+
+function askChatCode() {
+  return new Promise((resolve) => {
+    const wrap = document.createElement('div');
+    wrap.className = 'gate';
+    const card = document.createElement('form');
+    card.className = 'gate-card';
+    card.innerHTML = '<h2>Conversa trancada</h2><p>Digite o código deste aparelho para abrir.</p>';
+    const input = document.createElement('input');
+    input.type = 'password';
+    input.inputMode = 'numeric';
+    input.autocomplete = 'off';
+    input.required = true;
+    const button = document.createElement('button');
+    button.className = 'primary';
+    button.type = 'submit';
+    button.textContent = 'Abrir';
+    card.append(input, button);
+    wrap.appendChild(card);
+    document.body.appendChild(wrap);
+    input.focus();
+    card.addEventListener('submit', (event) => {
+      event.preventDefault();
+      const code = input.value;
+      wrap.remove();
+      resolve(code);
+    });
+  });
+}
+
+async function ensureChatUnlocked(chatId) {
+  const chat = state.chats.find((item) => item.id === chatId);
+  if (!chat || !chat.locked) return true;
+  try {
+    if (sessionStorage.getItem(chatUnlockKey(chatId)) === '1') return true;
+  } catch {
+    /* segue para o código */
+  }
+  const code = await askChatCode();
+  try {
+    await api(`/api/chats/${chatId}/unlock-chat`, { method: 'POST', json: { code } });
+    try { sessionStorage.setItem(chatUnlockKey(chatId), '1'); } catch { /* memória da aba basta nesta sessão */ }
+    return true;
+  } catch (err) {
+    toast(err.message, 'error');
+    return false;
+  }
+}
+
+function externalHref(url) {
+  try {
+    const parsed = new URL(String(url || ''));
+    if (parsed.protocol === 'http:' || parsed.protocol === 'https:') return parsed.href;
+  } catch {
+    /* link recusado */
+  }
+  return '#';
+}
+
+async function revealPendingLetters() {
+  if (state.revealingLetters) {
+    state.lettersQueued = true;
+    return;
+  }
+  state.revealingLetters = true;
+  try {
+    const data = await api('/api/letters/pending');
+    if (!data.letters || !data.letters.length) return;
+    await showPendingLetters(data.letters, async (letter) => {
+      const opened = await api(`/api/letters/${letter.id}/open`, { method: 'POST', json: {} });
+      return opened.letter;
+    });
+    playMoonHeart('Carta guardada');
+  } catch (err) {
+    toast(err.message, 'error');
+  } finally {
+    state.revealingLetters = false;
+    if (state.lettersQueued) {
+      state.lettersQueued = false;
+      revealPendingLetters().catch(() => {});
+    }
+  }
+}
+
 async function openChat(chatId) {
+  if (!(await ensureChatUnlocked(chatId))) return;
   if (state.editing) cancelEdit();
   if (state.activeId && state.activeId !== chatId) saveDraft(state.activeId, els.text.value);
   state.activeId = chatId;
@@ -550,6 +657,12 @@ async function openChat(chatId) {
     const data = await api(`/api/messages/chat/${chatId}?limit=60`);
     if (state.activeId !== chatId) return;
     state.messages = data.messages;
+    const opened = state.chats.find((item) => item.id === chatId);
+    if (opened && opened.peer && opened.peer.username === 'cartas' && !state.messages.length) {
+      const hello = await api('/api/letters/hello', { method: 'POST', json: { chatId } });
+      if (state.activeId !== chatId) return;
+      state.messages = hello.messages || [];
+    }
     state.hasMore = data.messages.length >= 60;
     resolveUnreadMark();
     renderMessages(true, { opening: true });
@@ -747,7 +860,9 @@ function renderMessages(scroll, options = {}) {
   const unreadBefore = state.unreadMark && state.unreadMark.chatId === state.activeId
     ? state.unreadMark.beforeId
     : null;
+  const albumSkip = new Set();
   state.messages.forEach((message, index) => {
+    if (albumSkip.has(message.id)) return;
     if (!sameCalendarDay(previousCreatedAt, message.createdAt)) {
       const chip = document.createElement('div');
       chip.className = 'day-chip';
@@ -831,12 +946,62 @@ function renderMessages(scroll, options = {}) {
         : `/assets/stickers/${message.content || 'oi'}.png`;
       bubble.appendChild(img);
     } else if (message.type === 'image') {
-      const img = document.createElement('img');
-      img.className = 'photo';
-      img.alt = 'Foto';
-      img.src = mediaUrl(message.attachmentPath);
-      img.addEventListener('click', () => openImage(img.src));
-      bubble.appendChild(img);
+      const album = [];
+      if (message.albumId) {
+        for (let cursor = index; cursor < state.messages.length; cursor += 1) {
+          const item = state.messages[cursor];
+          if (item.albumId !== message.albumId || item.type !== 'image' || item.deletedForAll) break;
+          album.push(item);
+        }
+      }
+      if (album.length > 1) {
+        album.slice(1).forEach((item) => albumSkip.add(item.id));
+        const grid = document.createElement('div');
+        grid.className = 'album-grid';
+        album.forEach((item) => {
+          const img = document.createElement('img');
+          img.alt = 'Foto do álbum';
+          img.src = mediaUrl(item.attachmentPath);
+          img.addEventListener('click', () => openImage(img.src));
+          grid.appendChild(img);
+        });
+        bubble.appendChild(grid);
+      } else {
+        const img = document.createElement('img');
+        img.className = 'photo';
+        img.alt = 'Foto';
+        img.src = mediaUrl(message.attachmentPath);
+        img.addEventListener('click', () => openImage(img.src));
+        bubble.appendChild(img);
+      }
+    } else if (message.type === 'file') {
+      let info = { name: 'Arquivo', size: 0 };
+      try { info = JSON.parse(message.content || '{}'); } catch { /* nome padrão */ }
+      const link = document.createElement('a');
+      link.className = 'file-card';
+      link.href = mediaUrl(message.attachmentPath);
+      link.target = '_blank';
+      link.rel = 'noopener';
+      const strong = document.createElement('strong');
+      strong.textContent = info.name || 'Arquivo';
+      const span = document.createElement('span');
+      span.textContent = info.size ? `${Math.max(1, Math.round(info.size / 1024))} KB · toque para baixar` : 'Toque para baixar';
+      link.append(strong, span);
+      bubble.appendChild(link);
+    } else if (message.type === 'wish') {
+      let info = { title: 'Desejo', url: '', note: '' };
+      try { info = JSON.parse(message.content || '{}'); } catch { /* cartão simples */ }
+      const link = document.createElement('a');
+      link.className = 'wish-card';
+      link.href = externalHref(info.url);
+      link.target = '_blank';
+      link.rel = 'noopener noreferrer';
+      const strong = document.createElement('strong');
+      strong.textContent = info.title || 'Desejo';
+      const span = document.createElement('span');
+      span.textContent = info.note || info.url || '';
+      link.append(strong, span);
+      bubble.appendChild(link);
     } else if (message.type === 'audio') {
       bubble.appendChild(renderAudioPlayer(mediaUrl(message.attachmentPath), message.durationMs));
       if (message.transcript) {
@@ -878,6 +1043,13 @@ function renderMessages(scroll, options = {}) {
       chip.textContent = `⏱ ${expireLabel(message.expiresAt)}`;
       chip.title = 'Mensagem temporária';
       foot.appendChild(chip);
+    }
+    if (message.starred && !message.deletedForAll) {
+      const star = document.createElement('span');
+      star.className = 'star-mark';
+      star.textContent = '★';
+      star.title = 'Favorita';
+      foot.appendChild(star);
     }
     const time = document.createElement('time');
     time.textContent = formatTime(message.createdAt);
@@ -1175,7 +1347,10 @@ function openMessageMenu(event, message) {
   if (message.senderId === state.me.id && !message.deletedForAll) {
     add('Apagar para todos', MENU_ICONS.trash, () => deleteMessage(message, 'all'), true);
   }
-  add('Apagar para mim', MENU_ICONS.trash, () => deleteMessage(message, 'me'), true);
+    if (!message.deletedForAll) {
+      add(message.starred ? 'Tirar dos favoritos' : 'Favoritar', MENU_ICONS.react, () => toggleStar(message));
+    }
+    add('Apagar para mim', MENU_ICONS.trash, () => deleteMessage(message, 'me'), true);
   placeMenu(menu, event.clientX, event.clientY);
   const closer = (ev) => {
     if (!menu.contains(ev.target)) {
@@ -1184,6 +1359,19 @@ function openMessageMenu(event, message) {
     }
   };
   setTimeout(() => document.addEventListener('click', closer), 0);
+}
+
+async function toggleStar(message) {
+  try {
+    const data = await api(`/api/messages/${message.id}/star`, { method: 'POST', json: { starred: !message.starred } });
+    const current = state.messages.find((item) => item.id === message.id);
+    if (current) current.starred = data.starred;
+    renderMessages(false, { force: true });
+    if (data.starred) playMoonHeart('Guardada nos favoritos');
+    else toast('Saiu dos favoritos.');
+  } catch (err) {
+    toast(err.message, 'error');
+  }
 }
 
 async function deleteMessage(message, scope) {
@@ -1678,6 +1866,221 @@ function openMembers() {
   });
 }
 
+async function sendChatFile(file) {
+  if (!state.activeId) return;
+  const body = new FormData();
+  body.append('file', file);
+  body.append('kind', 'file');
+  const data = await api(`/api/messages/chat/${state.activeId}/media`, { method: 'POST', body });
+  if (data.message && state.activeId === data.message.chatId) {
+    state.messages.push(data.message);
+    renderMessages(true);
+  }
+  await refreshChats();
+}
+
+async function sendAlbum(files) {
+  if (!state.activeId) return;
+  const body = new FormData();
+  files.slice(0, 8).forEach((file) => body.append('files', file));
+  const data = await api(`/api/messages/chat/${state.activeId}/album`, { method: 'POST', body });
+  (data.messages || []).forEach((message) => {
+    if (state.activeId === message.chatId) state.messages.push(message);
+  });
+  renderMessages(true);
+  playMoonHeart('Álbum enviado');
+  await refreshChats();
+}
+
+function privacyNodes() {
+  const lastSeen = check('Mostrar visto por último', state.settings.lastSeenPrivacy !== 'nobody', async (value) => {
+    try {
+      const data = await api('/api/auth/settings', {
+        method: 'PATCH',
+        json: { lastSeenPrivacy: value ? 'everyone' : 'nobody' },
+      });
+      state.settings = data.settings;
+      toast(value ? 'As pessoas veem quando você esteve online.' : 'Seu visto por último ficou oculto.');
+    } catch (err) {
+      toast(err.message, 'error');
+    }
+  });
+  const receipts = check('Confirmação de leitura', state.settings.receiptsEnabled !== false, async (value) => {
+    try {
+      const data = await api('/api/auth/settings', { method: 'PATCH', json: { receiptsEnabled: value } });
+      state.settings = data.settings;
+      toast(value ? 'Os tiques azuis voltaram.' : 'Leitura oculta. Você também deixa de ver os tiques azuis.');
+    } catch (err) {
+      toast(err.message, 'error');
+    }
+  });
+  const help = document.createElement('p');
+  help.className = 'muted';
+  help.textContent = 'Trancar uma conversa usa o mesmo código do aparelho, no menu da conversa.';
+  return [lastSeen, receipts, help];
+}
+
+function wishNodes() {
+  const wrap = document.createElement('div');
+  const title = document.createElement('input');
+  title.className = 'field';
+  title.placeholder = 'O que você gostaria de ganhar';
+  title.maxLength = 80;
+  const url = document.createElement('input');
+  url.className = 'field';
+  url.placeholder = 'https://link-do-presente';
+  const note = document.createElement('input');
+  note.className = 'field';
+  note.placeholder = 'Observação, se quiser';
+  note.maxLength = 160;
+  const save = document.createElement('button');
+  save.className = 'solid';
+  save.type = 'button';
+  save.textContent = 'Guardar desejo';
+  const list = document.createElement('div');
+  const draw = async () => {
+    const data = await api('/api/wishes');
+    list.replaceChildren();
+    if (!data.wishes.length) {
+      list.textContent = 'Sua lista ainda está vazia.';
+      return;
+    }
+    data.wishes.forEach((wish) => {
+      const row = document.createElement('div');
+      row.className = 'member-row';
+      const link = document.createElement('a');
+      link.href = externalHref(wish.url);
+      link.target = '_blank';
+      link.rel = 'noopener noreferrer';
+      link.textContent = wish.title;
+      const remove = document.createElement('button');
+      remove.type = 'button';
+      remove.className = 'ghost';
+      remove.textContent = 'Tirar';
+      remove.addEventListener('click', async () => {
+        await api(`/api/wishes/${wish.id}`, { method: 'DELETE' });
+        draw().catch((err) => toast(err.message, 'error'));
+      });
+      row.append(link, remove);
+      list.appendChild(row);
+    });
+  };
+  save.addEventListener('click', async () => {
+    try {
+      await api('/api/wishes', { method: 'POST', json: { title: title.value, url: url.value, note: note.value } });
+      title.value = '';
+      url.value = '';
+      note.value = '';
+      await draw();
+      playMoonHeart('Desejo guardado');
+    } catch (err) {
+      toast(err.message, 'error');
+    }
+  });
+  draw().catch((err) => { list.textContent = err.message; });
+  wrap.append(title, url, note, save, list);
+  return [wrap];
+}
+
+function favoriteNodes() {
+  const list = document.createElement('div');
+  list.textContent = 'Carregando favoritas…';
+  api('/api/messages/starred').then((data) => {
+    list.replaceChildren();
+    if (!data.messages.length) {
+      list.textContent = 'Nenhuma mensagem favorita ainda.';
+      return;
+    }
+    data.messages.forEach((message) => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'user-pick';
+      btn.textContent = message.content || message.type;
+      btn.addEventListener('click', () => {
+        openChat(message.chatId).then(() => jumpToMessage(message.id)).catch((err) => toast(err.message, 'error'));
+      });
+      list.appendChild(btn);
+    });
+  }).catch((err) => { list.textContent = err.message; });
+  return [list];
+}
+
+function blockedNodes() {
+  const list = document.createElement('div');
+  list.textContent = 'Carregando…';
+  api('/api/blocks').then((data) => {
+    list.replaceChildren();
+    if (!data.users.length) {
+      list.textContent = 'Nenhum contato bloqueado.';
+      return;
+    }
+    data.users.forEach((user) => {
+      const row = document.createElement('div');
+      row.className = 'member-row';
+      const name = document.createElement('span');
+      name.textContent = user.displayName;
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'ghost';
+      btn.textContent = 'Desbloquear';
+      btn.addEventListener('click', async () => {
+        await api('/api/blocks', { method: 'POST', json: { userId: user.id, blocked: false } });
+        row.remove();
+        toast('Contato desbloqueado.');
+      });
+      row.append(name, btn);
+      list.appendChild(row);
+    });
+  }).catch((err) => { list.textContent = err.message; });
+  return [list];
+}
+
+async function openWishes(userId, chatId) {
+  try {
+    const data = await api(`/api/wishes/of/${userId}`);
+    openSheet(`Desejos de ${data.user.displayName}`, (sheet) => {
+      if (!data.wishes.length) {
+        const empty = document.createElement('p');
+        empty.textContent = 'Esta lista ainda não tem presentes.';
+        sheet.appendChild(empty);
+        return;
+      }
+      data.wishes.forEach((wish) => {
+        const row = document.createElement('div');
+        row.className = 'member-row';
+        const link = document.createElement('a');
+        link.href = externalHref(wish.url);
+        link.target = '_blank';
+        link.rel = 'noopener noreferrer';
+        link.textContent = wish.note ? `${wish.title} · ${wish.note}` : wish.title;
+        row.appendChild(link);
+        if (userId === state.me.id && chatId) {
+          const send = document.createElement('button');
+          send.type = 'button';
+          send.className = 'ghost';
+          send.textContent = 'Enviar na conversa';
+          send.addEventListener('click', async () => {
+            try {
+              const sent = await api(`/api/wishes/${wish.id}/share`, { method: 'POST', json: { chatId } });
+              if (sent.message) {
+                state.messages.push(sent.message);
+                renderMessages(true);
+              }
+              toast('Desejo enviado na conversa.');
+            } catch (err) {
+              toast(err.message, 'error');
+            }
+          });
+          row.appendChild(send);
+        }
+        sheet.appendChild(row);
+      });
+    });
+  } catch (err) {
+    toast(err.message, 'error');
+  }
+}
+
 async function openProfile() {
   const me = await api('/api/auth/me');
   state.me = me.user;
@@ -2001,6 +2404,10 @@ async function openProfile() {
       block('Senha', [current, next, passActions]),
       block('Código do aparelho', [lockTitle, lockPass, lockCode, lockConfirm, lockActions, lockHide, lockHideHelp]),
       block('Avisos e aparência', [sound, desktop, theme, density, notifyBtn, install]),
+      block('Privacidade', privacyNodes()),
+      block('Desejos e presentes', wishNodes()),
+      block('Favoritas', favoriteNodes()),
+      block('Contatos bloqueados', blockedNodes()),
       block('Sessões ativas', [sessionsHelp, sessionsList]),
       block('Conta', [accountActions])
     );
@@ -2508,9 +2915,15 @@ async function lockFromButton() {
     renderMe();
     connect();
     await refreshChats();
+    try {
+      Object.keys(sessionStorage).filter((key) => key.startsWith('lua_chat_')).forEach((key) => sessionStorage.removeItem(key));
+    } catch {
+      /* a tranca da conversa volta a pedir o código */
+    }
     if (state.activeId) await openChat(state.activeId);
     playAppEnter();
     playUnlockBloom();
+    await revealPendingLetters();
   } catch (err) {
     toast(err.message, 'error');
   }
@@ -2873,7 +3286,70 @@ function openChatOptions() {
       });
       themeRow.appendChild(btn);
     });
-    sheet.append(intro, archiveBtn, folderLabel, folderRow, customFolder, saveCustom, themeLabel, themeRow, wpLabel, grid, disLabel, disHelp, opts);
+    const pinChatBtn = document.createElement('button');
+    pinChatBtn.className = 'ghost';
+    pinChatBtn.type = 'button';
+    pinChatBtn.textContent = chat.chatPinned ? 'Desafixar conversa' : 'Fixar conversa no topo';
+    pinChatBtn.addEventListener('click', async () => {
+      try {
+        const data = await api(`/api/chats/${chat.id}/pin-chat`, { method: 'POST', json: { pinned: !chat.chatPinned } });
+        chat.chatPinned = data.pinned;
+        await refreshChats();
+        playMoonHeart(data.pinned ? 'Conversa fixada' : 'Conversa desafixada');
+      } catch (err) {
+        toast(err.message, 'error');
+      }
+    });
+    const unreadBtn = document.createElement('button');
+    unreadBtn.className = 'ghost';
+    unreadBtn.type = 'button';
+    unreadBtn.textContent = 'Marcar como não lida';
+    unreadBtn.addEventListener('click', async () => {
+      try {
+        await api(`/api/chats/${chat.id}/unread`, { method: 'POST', json: { unread: true } });
+        toast('Conversa marcada como não lida.');
+        await refreshChats();
+      } catch (err) {
+        toast(err.message, 'error');
+      }
+    });
+    const lockChatBtn = document.createElement('button');
+    lockChatBtn.className = 'ghost';
+    lockChatBtn.type = 'button';
+    lockChatBtn.textContent = chat.locked ? 'Destrancar conversa' : 'Trancar conversa';
+    lockChatBtn.addEventListener('click', async () => {
+      try {
+        const data = await api(`/api/chats/${chat.id}/lock`, { method: 'POST', json: { locked: !chat.locked } });
+        chat.locked = data.locked;
+        if (!data.locked) {
+          try { sessionStorage.removeItem(chatUnlockKey(chat.id)); } catch { /* sem armazenamento */ }
+        }
+        await refreshChats();
+        toast(data.locked ? 'Conversa trancada. O código será pedido para abrir.' : 'Conversa destrancada.');
+      } catch (err) {
+        toast(err.message, 'error');
+      }
+    });
+    const wishBtn = document.createElement('button');
+    wishBtn.className = 'ghost';
+    wishBtn.type = 'button';
+    wishBtn.textContent = chat.peer ? `Desejos de ${chat.peer.displayName}` : 'Meus desejos';
+    wishBtn.addEventListener('click', () => openWishes(chat.peer ? chat.peer.id : state.me.id, chat.id));
+    const blockBtn = document.createElement('button');
+    blockBtn.className = 'ghost';
+    blockBtn.type = 'button';
+    blockBtn.textContent = 'Bloquear contato';
+    blockBtn.hidden = !(chat.type === 'direct' && chat.peer && chat.peer.username !== 'cartas');
+    blockBtn.addEventListener('click', async () => {
+      try {
+        await api('/api/blocks', { method: 'POST', json: { userId: chat.peer.id, blocked: true } });
+        toast('Contato bloqueado. As mensagens desta conversa param.');
+        playMoonHeart('Contato bloqueado');
+      } catch (err) {
+        toast(err.message, 'error');
+      }
+    });
+    sheet.append(intro, pinChatBtn, unreadBtn, lockChatBtn, wishBtn, blockBtn, archiveBtn, folderLabel, folderRow, customFolder, saveCustom, themeLabel, themeRow, wpLabel, grid, disLabel, disHelp, opts);
   });
 }
 
@@ -2883,11 +3359,18 @@ document.getElementById('btn-attach').addEventListener('click', () => {
   document.getElementById('file-image').click();
 });
 document.getElementById('file-image').addEventListener('change', (event) => {
-  const file = event.target.files[0];
+  const files = [...(event.target.files || [])];
   event.target.value = '';
-  if (!file) return;
+  if (!files.length) return;
+  const images = files.filter((file) => String(file.type || '').startsWith('image/'));
+  if (files.length > 1 && images.length === files.length) {
+    sendAlbum(images).catch((err) => toast(err.message, 'error'));
+    return;
+  }
+  const file = files[0];
   if (String(file.type || '').startsWith('video/')) openVideoComposer(file);
-  else openImageComposer(file);
+  else if (String(file.type || '').startsWith('image/')) openImageComposer(file);
+  else sendChatFile(file).catch((err) => toast(err.message, 'error'));
 });
 document.addEventListener('paste', (event) => {
   if (!clipboardImageFile(event.clipboardData)) return;

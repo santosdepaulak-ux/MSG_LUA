@@ -25,10 +25,12 @@ function isUserConnected(userId) {
 }
 
 function presencePayload(user) {
+  const hidden = user.last_seen_privacy === 'nobody';
   return {
     userId: user.id,
-    online: Boolean(user.online),
-    lastSeenAt: user.last_seen_at,
+    online: hidden ? false : Boolean(user.online),
+    lastSeenAt: hidden ? null : user.last_seen_at,
+    lastSeenHidden: hidden,
   };
 }
 
@@ -160,6 +162,14 @@ function attachSockets(io) {
         const serialized = chatService.serializeMessage(message, userId);
         if (typeof ack === 'function') ack({ message: serialized });
         void enrichLinkPreview(io, message);
+        const letters = require('./letters');
+        if (letters.isLetterChat(chatId, userId)) {
+          const result = letters.handleUserText(chatId, userId, content);
+          result.replies.forEach((reply) => broadcastMessage(io, reply));
+          if (result.letter) {
+            io.to(`user:${result.letter.recipient.id}`).emit('letter:new', { letter: result.letter });
+          }
+        }
       } catch (err) {
         console.error('[socket] message:send', err);
         if (typeof ack === 'function') ack({ error: 'Não foi possível enviar a mensagem.' });

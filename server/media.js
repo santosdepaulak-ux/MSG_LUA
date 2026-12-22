@@ -1,7 +1,7 @@
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
-const { IMAGES_DIR, AUDIO_DIR, VIDEOS_DIR, AVATARS_DIR, STICKERS_DIR, VIZ_UNIC_DIR } = require('./paths');
+const { IMAGES_DIR, AUDIO_DIR, VIDEOS_DIR, AVATARS_DIR, STICKERS_DIR, FILES_DIR, VIZ_UNIC_DIR } = require('./paths');
 const { safeStoredName } = require('./security');
 
 const IMAGE_TYPES = {
@@ -21,6 +21,8 @@ const AUDIO_TYPES = {
 const MAX_IMAGE = 10 * 1024 * 1024;
 const MAX_AUDIO = 15 * 1024 * 1024;
 const MAX_VIDEO = 28 * 1024 * 1024;
+const MAX_FILE = 20 * 1024 * 1024;
+const FILE_EXTS = new Set(['pdf', 'txt', 'csv', 'zip', 'doc', 'docx', 'xls', 'xlsx', 'odt']);
 
 function sniffImage(buffer) {
   if (!buffer || buffer.length < 12) return null;
@@ -139,9 +141,42 @@ function sanitizeOriginal(name) {
     .slice(0, 120);
 }
 
+function fileExt(name) {
+  const ext = path.extname(String(name || '')).slice(1).toLowerCase();
+  return FILE_EXTS.has(ext) ? ext : null;
+}
+
+function sniffFile(buffer, originalName) {
+  const ext = fileExt(originalName);
+  if (!ext || !buffer || !buffer.length) return null;
+  if (ext === 'pdf' && buffer.slice(0, 4).toString('ascii') !== '%PDF') return null;
+  if (['zip', 'docx', 'xlsx', 'odt'].includes(ext) && !(buffer[0] === 0x50 && buffer[1] === 0x4b)) return null;
+  if (['doc', 'xls'].includes(ext) && !(buffer[0] === 0xd0 && buffer[1] === 0xcf && buffer[2] === 0x11 && buffer[3] === 0xe0)) return null;
+  if (ext === 'txt' || ext === 'csv') {
+    const sample = buffer.subarray(0, Math.min(buffer.length, 4096));
+    if (sample.includes(0)) return null;
+  }
+  return ext;
+}
+
+function saveFile(file) {
+  if (!file || !file.buffer) throw httpError(400, 'Envie um arquivo.');
+  if (file.buffer.length > MAX_FILE) throw httpError(400, 'O arquivo ultrapassa 20 MB.');
+  const ext = sniffFile(file.buffer, file.originalname);
+  if (!ext) throw httpError(400, 'Use PDF, TXT, CSV, ZIP, DOC, DOCX, XLS, XLSX ou ODT.');
+  const filename = randomName(ext);
+  writeBuffer(FILES_DIR, filename, file.buffer);
+  return {
+    filename,
+    size: file.buffer.length,
+    relative: `files/${filename}`,
+    originalName: sanitizeOriginal(file.originalname || `arquivo.${ext}`),
+  };
+}
+
 function resolveUpload(kind, filename) {
   if (!safeStoredName(filename)) return null;
-  const map = { images: IMAGES_DIR, audio: AUDIO_DIR, videos: VIDEOS_DIR, avatars: AVATARS_DIR, stickers: STICKERS_DIR };
+  const map = { images: IMAGES_DIR, audio: AUDIO_DIR, videos: VIDEOS_DIR, avatars: AVATARS_DIR, stickers: STICKERS_DIR, files: FILES_DIR };
   const dir = map[kind];
   if (!dir) return null;
   const full = path.join(dir, filename);
@@ -171,6 +206,15 @@ function contentTypeFor(filePath) {
       '.mp4': 'video/mp4',
       '.ogg': 'audio/ogg',
       '.bin': 'application/octet-stream',
+      '.pdf': 'application/pdf',
+      '.txt': 'text/plain; charset=utf-8',
+      '.csv': 'text/csv; charset=utf-8',
+      '.zip': 'application/zip',
+      '.doc': 'application/msword',
+      '.docx': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+      '.xls': 'application/vnd.ms-excel',
+      '.xlsx': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      '.odt': 'application/vnd.oasis.opendocument.text',
     }[ext] || 'application/octet-stream'
   );
 }
@@ -185,7 +229,9 @@ module.exports = {
   MAX_IMAGE,
   MAX_AUDIO,
   MAX_VIDEO,
+  MAX_FILE,
   saveImage,
+  saveFile,
   saveAvatar,
   saveSticker,
   saveAudio,

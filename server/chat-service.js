@@ -1,6 +1,6 @@
 const { getDb, withTransaction } = require('./db');
 const { nowIso } = require('./time');
-const { publicUser } = require('./auth');
+const { publicUser, verifyPassword } = require('./auth');
 
 function getUserById(id) {
   return getDb().prepare('SELECT * FROM users WHERE id = ?').get(id);
@@ -9,13 +9,20 @@ function getUserById(id) {
 function listDirectoryUsers() {
   return getDb()
     .prepare(
-      `SELECT id, username, display_name, avatar_path, role, online, last_seen_at, created_at
+      `SELECT id, username, display_name, avatar_path, role, online, last_seen_at, created_at, last_seen_privacy, status_text
        FROM users
-       WHERE role = 'user' AND blocked = 0
-       ORDER BY display_name COLLATE NOCASE, username COLLATE NOCASE`
+       WHERE (role = 'user' OR username = 'cartas') AND blocked = 0
+       ORDER BY CASE WHEN username = 'cartas' THEN 0 ELSE 1 END, display_name COLLATE NOCASE, username COLLATE NOCASE`
     )
     .all()
-    .map((row) => publicUser(row));
+    .map((row) => {
+      const user = publicUser(row);
+      if (user.lastSeenHidden) {
+        user.online = false;
+        user.lastSeenAt = null;
+      }
+      return user;
+    });
 }
 
 function isMember(chatId, userId) {
@@ -40,10 +47,10 @@ function memberIds(chatId) {
 function chatMembersPublic(chatId) {
   return getDb()
     .prepare(
-      `SELECT u.id, u.username, u.display_name, u.avatar_path, u.role, u.online, u.last_seen_at, u.created_at, u.status_text
+      `SELECT u.id, u.username, u.display_name, u.avatar_path, u.role, u.online, u.last_seen_at, u.created_at, u.status_text, u.last_seen_privacy
        FROM chat_members m
        JOIN users u ON u.id = m.user_id
-       WHERE m.chat_id = ? AND u.role = 'user'
+       WHERE m.chat_id = ? AND (u.role = 'user' OR u.role = 'bot')
        ORDER BY u.display_name COLLATE NOCASE`
     )
     .all(chatId)
@@ -57,7 +64,7 @@ function directKey(a, b) {
 function ensureDirectChat(userId, otherId) {
   const db = getDb();
   const other = getUserById(otherId);
-  if (!other || other.role !== 'user' || other.blocked) {
+  if (!other || (other.role !== 'user' && other.username !== 'cartas') || other.blocked) {
     const err = new Error('Usuário não encontrado.');
     err.status = 404;
     throw err;
@@ -65,6 +72,11 @@ function ensureDirectChat(userId, otherId) {
   if (userId === otherId) {
     const err = new Error('Não é possível conversar consigo mesmo.');
     err.status = 400;
+    throw err;
+  }
+  if (other.username !== 'cartas' && isBlockedEitherWay(userId, otherId)) {
+    const err = new Error('Esta conversa está bloqueada.');
+    err.status = 403;
     throw err;
   }
   const key = directKey(userId, otherId);
@@ -145,6 +157,22 @@ function previewFor(message, viewerId) {
   if (message.type === 'sticker') return 'Figurinha';
   if (message.type === 'video') return 'Vídeo';
   if (message.type === 'location') return 'Localização';
+  if (message.type === 'file') {
+    try {
+      const data = JSON.parse(message.content || '{}');
+      return data.name ? `Arquivo · ${data.name}` : 'Arquivo';
+    } catch {
+      return 'Arquivo';
+    }
+  }
+  if (message.type === 'wish') {
+    try {
+      const data = JSON.parse(message.content || '{}');
+      return data.title ? `Desejo · ${data.title}` : 'Desejo';
+    } catch {
+      return 'Desejo';
+    }
+  }
   if (message.type === 'call') return message.content || 'Chamada de voz';
   if (message.type === 'notice') return message.content || 'Aviso';
   return message.content || '';
@@ -178,7 +206,7 @@ function listChatsForUser(userId) {
   const db = getDb();
   const rows = db
     .prepare(
-      `SELECT c.*, m.muted_until, m.last_read_at, m.wallpaper, m.archived, m.folder, m.chat_theme
+      `SELECT c.*, m.muted_until, m.last_read_at, m.wallpaper, m.archived, m.folder, m.chat_theme, m.pinned AS chat_pinned, m.marked_unread, m.locked
        FROM chat_members m
        JOIN chats c ON c.id = m.chat_id
        WHERE m.user_id = ?
@@ -230,12 +258,14 @@ function listChatsForUser(userId) {
       chatTheme: chat.chat_theme === 'light' || chat.chat_theme === 'dark' ? chat.chat_theme : 'inherit',
       disappearSeconds: Number(chat.disappear_seconds) || 0,
       pinned: pinnedPayload(chat, userId),
-      unread: unreadCount(chat.id, userId, chat.last_read_at),
+      chatPinned: Boolean(chat.chat_pinned),
+      locked: Boolean(chat.locked),
+      unread: Math.max(unreadCount(chat.id, userId, chat.last_read_at), chat.marked_unread ? 1 : 0),
       lastMessage: last
         ? {
             id: last.id,
             type: last.type,
-            preview: previewFor(last, userId),
+            preview: chat.locked ? 'Conversa trancada' : previewFor(last, userId),
             senderId: last.sender_id,
             createdAt: last.created_at,
             deletedForAll: Boolean(last.deleted_for_all),
@@ -245,7 +275,13 @@ function listChatsForUser(userId) {
     };
   });
 
-  chats.sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt)));
+  chats.forEach((chat) => {
+    if (chat.peer && chat.peer.lastSeenHidden && chat.peer.id !== userId) {
+      chat.peer.online = false;
+      chat.peer.lastSeenAt = null;
+    }
+  });
+  chats.sort((a, b) => Number(b.chatPinned) - Number(a.chatPinned) || String(b.updatedAt).localeCompare(String(a.updatedAt)));
   return chats;
 }
 
@@ -269,6 +305,7 @@ function serializeMessage(message, viewerId) {
   if (others.length && others.every((r) => r.seen_at)) status = 'seen';
   else if (others.length && others.every((r) => r.delivered_at)) status = 'delivered';
   else if (others.some((r) => r.delivered_at)) status = 'delivered';
+  if (status === 'seen' && !receiptsEnabled(viewerId)) status = 'delivered';
 
   let singleView = null;
   if (message.type === 'single_view_photo') {
@@ -322,6 +359,10 @@ function serializeMessage(message, viewerId) {
     singleView,
     transcript: deletedForAll ? null : message.transcript || null,
     reactions: deletedForAll ? [] : reactionsFor(message.id, viewerId),
+    albumId: deletedForAll ? null : message.album_id || null,
+    starred: Boolean(
+      db.prepare('SELECT 1 FROM starred_messages WHERE user_id = ? AND message_id = ?').get(viewerId, message.id)
+    ),
   };
 }
 
@@ -601,11 +642,12 @@ function replyPreview(replyToId) {
   };
 }
 
-function insertMessage({ chatId, senderId, type, content, attachmentPath, durationMs, singleView, replyToId, forwarded, linkPreview, expiresAt }) {
+function insertMessage({ chatId, senderId, type, content, attachmentPath, durationMs, singleView, replyToId, forwarded, linkPreview, expiresAt, albumId }) {
   const db = getDb();
   const created = nowIso();
   const members = memberIds(chatId);
   const chat = getChat(chatId);
+  assertCanSend(chatId, senderId);
   let replyId = null;
   if (replyToId) {
     const original = db.prepare('SELECT * FROM messages WHERE id = ? AND chat_id = ?').get(Number(replyToId), chatId);
@@ -625,8 +667,8 @@ function insertMessage({ chatId, senderId, type, content, attachmentPath, durati
   const messageId = withTransaction(() => {
     const info = db
       .prepare(
-        `INSERT INTO messages (chat_id, sender_id, type, content, attachment_path, duration_ms, reply_to_id, forwarded, created_at, deleted_for_all, expires_at, link_preview)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?)`
+        `INSERT INTO messages (chat_id, sender_id, type, content, attachment_path, duration_ms, reply_to_id, forwarded, created_at, deleted_for_all, expires_at, link_preview, album_id)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?)`
       )
       .run(
         chatId,
@@ -639,7 +681,8 @@ function insertMessage({ chatId, senderId, type, content, attachmentPath, durati
         forwarded ? 1 : 0,
         created,
         expire,
-        previewJson
+        previewJson,
+        albumId || null
       );
     const id = info.lastInsertRowid;
     const receipt = db.prepare(
@@ -705,10 +748,12 @@ function markChatRead(chatId, userId) {
        SET delivered_at = COALESCE(delivered_at, ?), seen_at = ?
        WHERE message_id = ? AND user_id = ?`
     );
+    const showSeen = receiptsEnabled(userId);
     pending.forEach((row) => {
-      update.run(stamp, stamp, row.id, userId);
-      changed.push(row.id);
+      update.run(stamp, showSeen ? stamp : null, row.id, userId);
+      if (showSeen) changed.push(row.id);
     });
+    db.prepare('UPDATE chat_members SET marked_unread = 0 WHERE chat_id = ? AND user_id = ?').run(chatId, userId);
   });
   return { stamp, messageIds: changed };
 }
@@ -920,6 +965,16 @@ module.exports = {
   setFolder,
   setChatTheme,
   unarchiveChat,
+  isBlockedEitherWay,
+  setBlocked,
+  listBlocked,
+  setChatPinned,
+  setMarkedUnread,
+  setChatLocked,
+  unlockChatWithCode,
+  setStarred,
+  listStarred,
+  receiptsEnabled,
 };
 
 function setArchived(chatId, userId, archived) {
@@ -949,4 +1004,133 @@ function unarchiveChat(chatId, userId) {
   getDb()
     .prepare('UPDATE chat_members SET archived = 0 WHERE chat_id = ? AND user_id = ? AND archived = 1')
     .run(chatId, userId);
+}
+
+function isBlockedEitherWay(a, b) {
+  return Boolean(
+    getDb()
+      .prepare(
+        `SELECT 1 FROM user_blocks
+         WHERE (blocker_id = ? AND blocked_id = ?) OR (blocker_id = ? AND blocked_id = ?)`
+      )
+      .get(a, b, b, a)
+  );
+}
+
+function assertCanSend(chatId, senderId) {
+  const chat = getChat(chatId);
+  if (!chat || chat.type !== 'direct') return;
+  const otherId = memberIds(chatId).find((id) => id !== senderId);
+  if (!otherId) return;
+  const other = getUserById(otherId);
+  if (other && other.username === 'cartas') return;
+  if (isBlockedEitherWay(senderId, otherId)) {
+    const err = new Error('Esta conversa está bloqueada.');
+    err.status = 403;
+    throw err;
+  }
+}
+
+function setBlocked(blockerId, blockedId, blocked) {
+  const other = getUserById(blockedId);
+  if (!other || other.role !== 'user' || blockerId === blockedId) {
+    const err = new Error('Contato não encontrado.');
+    err.status = 404;
+    throw err;
+  }
+  if (blocked) {
+    getDb()
+      .prepare('INSERT OR IGNORE INTO user_blocks (blocker_id, blocked_id, created_at) VALUES (?, ?, ?)')
+      .run(blockerId, blockedId, nowIso());
+  } else {
+    getDb().prepare('DELETE FROM user_blocks WHERE blocker_id = ? AND blocked_id = ?').run(blockerId, blockedId);
+  }
+  return Boolean(blocked);
+}
+
+function listBlocked(userId) {
+  return getDb()
+    .prepare(
+      `SELECT u.id, u.username, u.display_name, u.avatar_path
+       FROM user_blocks b JOIN users u ON u.id = b.blocked_id
+       WHERE b.blocker_id = ?
+       ORDER BY u.display_name COLLATE NOCASE`
+    )
+    .all(userId)
+    .map((row) => publicUser(row));
+}
+
+function setChatPinned(chatId, userId, pinned) {
+  getDb().prepare('UPDATE chat_members SET pinned = ? WHERE chat_id = ? AND user_id = ?').run(pinned ? 1 : 0, chatId, userId);
+  return Boolean(pinned);
+}
+
+function setMarkedUnread(chatId, userId, unread) {
+  getDb()
+    .prepare('UPDATE chat_members SET marked_unread = ? WHERE chat_id = ? AND user_id = ?')
+    .run(unread ? 1 : 0, chatId, userId);
+  return Boolean(unread);
+}
+
+function setChatLocked(chatId, userId, locked) {
+  const user = getUserById(userId);
+  if (locked && !user.lock_hash) {
+    const err = new Error('Crie um código de bloqueio no perfil antes de trancar a conversa.');
+    err.status = 400;
+    throw err;
+  }
+  getDb().prepare('UPDATE chat_members SET locked = ? WHERE chat_id = ? AND user_id = ?').run(locked ? 1 : 0, chatId, userId);
+  return Boolean(locked);
+}
+
+function unlockChatWithCode(chatId, userId, code) {
+  const user = getUserById(userId);
+  if (!user || !user.lock_hash || !verifyPassword(String(code || ''), user.lock_hash)) {
+    const err = new Error('Código incorreto.');
+    err.status = 400;
+    throw err;
+  }
+  const row = getDb().prepare('SELECT locked FROM chat_members WHERE chat_id = ? AND user_id = ?').get(chatId, userId);
+  if (!row) {
+    const err = new Error('Conversa não encontrada.');
+    err.status = 404;
+    throw err;
+  }
+  return true;
+}
+
+function receiptsEnabled(userId) {
+  const row = getDb().prepare('SELECT receipts_enabled FROM user_settings WHERE user_id = ?').get(userId);
+  return !row || row.receipts_enabled !== 0;
+}
+
+function setStarred(userId, messageId, starred) {
+  const message = getDb().prepare('SELECT * FROM messages WHERE id = ?').get(messageId);
+  if (!message || !isMember(message.chat_id, userId) || message.deleted_for_all) {
+    const err = new Error('Mensagem não encontrada.');
+    err.status = 404;
+    throw err;
+  }
+  if (starred) {
+    getDb()
+      .prepare('INSERT OR IGNORE INTO starred_messages (user_id, message_id, created_at) VALUES (?, ?, ?)')
+      .run(userId, messageId, nowIso());
+  } else {
+    getDb().prepare('DELETE FROM starred_messages WHERE user_id = ? AND message_id = ?').run(userId, messageId);
+  }
+  return Boolean(starred);
+}
+
+function listStarred(userId) {
+  return getDb()
+    .prepare(
+      `SELECT m.* FROM starred_messages s
+       JOIN messages m ON m.id = s.message_id
+       WHERE s.user_id = ? AND m.deleted_for_all = 0
+         AND NOT EXISTS (SELECT 1 FROM message_hidden h WHERE h.message_id = m.id AND h.user_id = ?)
+       ORDER BY s.created_at DESC
+       LIMIT 200`
+    )
+    .all(userId, userId)
+    .map((row) => serializeMessage(row, userId));
 }

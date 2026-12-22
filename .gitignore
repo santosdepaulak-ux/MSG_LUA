@@ -9,12 +9,14 @@ uploads/audio/*
 uploads/videos/*
 uploads/avatars/*
 uploads/stickers/*
+uploads/files/*
 viz_unic/*
 !uploads/images/.gitkeep
 !uploads/audio/.gitkeep
 !uploads/videos/.gitkeep
 !uploads/avatars/.gitkeep
 !uploads/stickers/.gitkeep
+!uploads/files/.gitkeep
 !viz_unic/.gitkeep
 !data/backups/.gitkeep
 .env

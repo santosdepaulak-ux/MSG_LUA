@@ -2,7 +2,7 @@ const express = require('express');
 const multer = require('multer');
 const { requireUser } = require('../auth');
 const chatService = require('../chat-service');
-const { saveImage, saveAudio, saveVideo, saveSingleView } = require('../media');
+const { saveImage, saveAudio, saveVideo, saveSingleView, saveFile } = require('../media');
 const { scheduleBackup } = require('../backup');
 const { isBuiltin } = require('../stickers');
 const { rememberSticker } = require('./stickers.routes');
@@ -23,6 +23,15 @@ function assertMember(req, res) {
   }
   return chatId;
 }
+
+router.get('/starred', (req, res) => {
+  try {
+    res.json({ messages: chatService.listStarred(req.user.id) });
+  } catch (err) {
+    console.error('[messages] starred', err);
+    res.status(500).json({ error: 'Não foi possível carregar as favoritas.' });
+  }
+});
 
 router.get('/chat/:chatId', (req, res) => {
   try {
@@ -167,6 +176,17 @@ router.post('/chat/:chatId/media', upload.single('file'), (req, res) => {
         replyToId: req.body.replyToId,
       });
       scheduleBackup('vídeo');
+    } else if (kind === 'file') {
+      const saved = saveFile(req.file);
+      message = chatService.insertMessage({
+        chatId,
+        senderId: req.user.id,
+        type: 'file',
+        content: JSON.stringify({ name: saved.originalName, size: saved.size }),
+        attachmentPath: saved.relative,
+        replyToId: req.body.replyToId,
+      });
+      scheduleBackup('arquivo');
     } else {
       return res.status(400).json({ error: 'Tipo de mídia inválido.' });
     }
@@ -180,6 +200,50 @@ router.post('/chat/:chatId/media', upload.single('file'), (req, res) => {
   } catch (err) {
     console.error('[messages] media', err);
     res.status(err.status || 500).json({ error: err.status ? err.message : 'Não foi possível enviar a mídia.' });
+  }
+});
+
+const albumUpload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 10 * 1024 * 1024, files: 8 },
+});
+
+router.post('/chat/:chatId/album', albumUpload.array('files', 8), (req, res) => {
+  try {
+    const chatId = assertMember(req, res);
+    if (!chatId) return;
+    const files = Array.isArray(req.files) ? req.files : [];
+    if (files.length < 2) return res.status(400).json({ error: 'Escolha pelo menos duas fotos para o álbum.' });
+    const albumId = require('crypto').randomBytes(8).toString('hex');
+    const messages = files.map((file) => {
+      const saved = saveImage(file);
+      return chatService.insertMessage({
+        chatId,
+        senderId: req.user.id,
+        type: 'image',
+        content: null,
+        attachmentPath: saved.relative,
+        albumId,
+      });
+    });
+    const io = req.app.get('io');
+    messages.forEach((message) => {
+      if (io && typeof req.app.get('broadcastMessage') === 'function') req.app.get('broadcastMessage')(message);
+    });
+    scheduleBackup('álbum');
+    res.status(201).json({ messages: messages.map((message) => chatService.serializeMessage(message, req.user.id)) });
+  } catch (err) {
+    console.error('[messages] album', err);
+    res.status(err.status || 500).json({ error: err.status ? err.message : 'Não foi possível enviar o álbum.' });
+  }
+});
+
+router.post('/:id/star', (req, res) => {
+  try {
+    const starred = chatService.setStarred(req.user.id, Number(req.params.id), Boolean(req.body && req.body.starred));
+    res.json({ starred });
+  } catch (err) {
+    res.status(err.status || 500).json({ error: err.status ? err.message : 'Não foi possível favoritar.' });
   }
 });
 

@@ -140,6 +140,7 @@ export function renderAvatar(el, person) {
 
 export function lastSeenLabel(person) {
   if (!person) return '';
+  if (person.lastSeenHidden || person.last_seen_hidden) return 'visto por último oculto';
   if (person.online) return 'online';
   if (!person.lastSeenAt && !person.last_seen_at) return 'visto por último recentemente';
   const iso = person.lastSeenAt || person.last_seen_at;

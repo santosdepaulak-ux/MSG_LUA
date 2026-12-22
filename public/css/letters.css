@@ -1,0 +1,225 @@
+.lua-mini-ritual {
+  position: fixed;
+  inset: 0;
+  z-index: 140;
+  display: grid;
+  place-items: center;
+  background: rgba(4, 10, 16, 0.55);
+  animation: mini-ritual-in 0.25s ease both;
+}
+
+.lua-mini-ritual.is-leaving { animation: mini-ritual-out 0.28s ease both; }
+
+.lua-mini-glow {
+  position: absolute;
+  width: 220px;
+  height: 220px;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(255, 255, 255, 0.35), transparent 68%);
+  filter: blur(6px);
+}
+
+.lua-mini-glyph { position: relative; width: 92px; height: 92px; }
+
+.lua-mini-moon,
+.lua-mini-heart {
+  position: absolute;
+  inset: 0;
+}
+
+.lua-mini-moon {
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 30%, #fff8e6, #f2d9a8 48%, #d9b778 100%);
+  box-shadow: inset -16px -8px 0 0 rgba(5, 13, 20, 0.92), 0 0 28px rgba(255, 230, 180, 0.35);
+  animation: mini-moon 0.7s ease both;
+}
+
+.lua-mini-heart {
+  opacity: 0;
+  animation: mini-heart 0.55s 0.55s ease both;
+}
+
+.lua-mini-heart svg { width: 100%; height: 100%; filter: drop-shadow(0 0 16px rgba(255, 255, 255, 0.7)); }
+
+.lua-mini-ritual p {
+  position: absolute;
+  bottom: 18%;
+  margin: 0;
+  color: #f7f3ea;
+  font-weight: 600;
+}
+
+.letter-stage {
+  position: fixed;
+  inset: 0;
+  z-index: 150;
+  display: grid;
+  place-items: center;
+  background: rgba(3, 8, 14, 0.72);
+  perspective: 900px;
+}
+
+.letter-glow {
+  position: absolute;
+  width: 280px;
+  height: 280px;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(255, 236, 190, 0.45), transparent 68%);
+  filter: blur(8px);
+  animation: letter-glow 1.8s ease-in-out infinite alternate;
+}
+
+.letter-3d {
+  position: relative;
+  width: min(280px, 78vw);
+  height: 190px;
+  border: 0;
+  background: transparent;
+  transform-style: preserve-3d;
+  animation: letter-sway 2.6s ease-in-out infinite;
+  filter: drop-shadow(0 18px 30px rgba(0, 0, 0, 0.35));
+}
+
+.letter-body,
+.letter-flap {
+  position: absolute;
+  inset: 0;
+  border-radius: 8px 8px 14px 14px;
+  background:
+    linear-gradient(180deg, #fff8ea, #f0d7a8);
+  box-shadow: inset 0 0 0 1px rgba(140, 96, 40, 0.25);
+}
+
+.letter-flap {
+  height: 92px;
+  clip-path: polygon(0 0, 50% 100%, 100% 0);
+  background: linear-gradient(180deg, #f7e2b4, #e7c98a);
+  transform-origin: top center;
+  z-index: 2;
+}
+
+.letter-stage.is-open .letter-flap {
+  animation: letter-open 0.45s ease forwards;
+}
+
+.letter-body {
+  display: grid;
+  place-items: center;
+  align-content: center;
+  gap: 6px;
+  color: #5a3b1c;
+}
+
+.letter-seal {
+  width: 42px;
+  height: 42px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 30%, #ff8d9d, #c43b55);
+  box-shadow: 0 0 16px rgba(255, 120, 140, 0.55);
+}
+
+.letter-image {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  gap: 12px;
+  padding: 18px;
+  background: rgba(3, 8, 14, 0.55);
+}
+
+.letter-image img {
+  width: min(420px, 92vw);
+  max-height: 74vh;
+  object-fit: contain;
+  border-radius: 12px;
+  box-shadow: 0 0 40px rgba(255, 236, 190, 0.28);
+  animation: letter-image-in 0.45s ease both;
+}
+
+.wish-card,
+.file-card {
+  display: grid;
+  gap: 4px;
+  min-width: 180px;
+  color: inherit;
+  text-decoration: none;
+}
+
+.wish-card strong,
+.file-card strong { font-size: 0.95rem; }
+
+.wish-card span,
+.file-card span { color: var(--muted); font-size: 0.78rem; overflow-wrap: anywhere; }
+
+.album-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px;
+  max-width: 280px;
+}
+
+.album-grid img {
+  width: 100%;
+  height: 110px;
+  object-fit: cover;
+  border-radius: 10px;
+  cursor: pointer;
+}
+
+.star-mark {
+  color: #f2d27a;
+  font-size: 0.75rem;
+}
+
+.chat-item .pin-mark,
+.chat-item .lock-mark {
+  font-size: 0.72rem;
+  color: #b7ffe0;
+}
+
+@keyframes mini-moon {
+  from { opacity: 0; transform: scale(0.7); }
+  to { opacity: 1; transform: none; }
+}
+
+@keyframes mini-heart {
+  from { opacity: 0; transform: scale(0.6); }
+  to { opacity: 1; transform: none; }
+}
+
+@keyframes mini-ritual-in { from { opacity: 0; } to { opacity: 1; } }
+@keyframes mini-ritual-out { to { opacity: 0; } }
+
+@keyframes letter-sway {
+  0%, 100% { transform: rotateY(-12deg) rotateZ(-2deg) translateY(0); }
+  50% { transform: rotateY(12deg) rotateZ(2deg) translateY(-8px); }
+}
+
+@keyframes letter-glow {
+  from { opacity: 0.55; transform: scale(0.92); }
+  to { opacity: 1; transform: scale(1.08); }
+}
+
+@keyframes letter-open {
+  to { transform: rotateX(180deg); opacity: 0.2; }
+}
+
+@keyframes letter-image-in {
+  from { opacity: 0; transform: scale(0.94); }
+  to { opacity: 1; transform: none; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .lua-mini-ritual,
+  .lua-mini-moon,
+  .lua-mini-heart,
+  .letter-3d,
+  .letter-glow,
+  .letter-image img,
+  .letter-stage.is-open .letter-flap {
+    animation: none !important;
+  }
+  .lua-mini-moon { opacity: 0; }
+  .lua-mini-heart { opacity: 1; }
+}

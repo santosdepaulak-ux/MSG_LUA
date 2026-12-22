@@ -14,6 +14,7 @@ const {
   AVATARS_DIR,
   STICKERS_DIR,
   VIDEOS_DIR,
+  FILES_DIR,
   VIZ_UNIC_DIR,
   persistenceStatus,
 } = require('./paths');
@@ -35,6 +36,7 @@ function ensureFolders() {
     AVATARS_DIR,
     STICKERS_DIR,
     VIDEOS_DIR,
+    FILES_DIR,
     VIZ_UNIC_DIR,
   ].forEach(ensureDir);
 }
@@ -311,6 +313,93 @@ function applySchema(database) {
   if (!memberColsNow.includes('chat_theme')) {
     database.exec("ALTER TABLE chat_members ADD COLUMN chat_theme TEXT NOT NULL DEFAULT 'inherit'");
   }
+  if (!memberColsNow.includes('pinned')) {
+    database.exec('ALTER TABLE chat_members ADD COLUMN pinned INTEGER NOT NULL DEFAULT 0');
+  }
+  if (!memberColsNow.includes('marked_unread')) {
+    database.exec('ALTER TABLE chat_members ADD COLUMN marked_unread INTEGER NOT NULL DEFAULT 0');
+  }
+  if (!memberColsNow.includes('locked')) {
+    database.exec('ALTER TABLE chat_members ADD COLUMN locked INTEGER NOT NULL DEFAULT 0');
+  }
+  const userColsPrivacy = database.prepare('PRAGMA table_info(users)').all().map((c) => c.name);
+  if (!userColsPrivacy.includes('last_seen_privacy')) {
+    database.exec("ALTER TABLE users ADD COLUMN last_seen_privacy TEXT NOT NULL DEFAULT 'everyone'");
+  }
+  const settingColsPrivacy = database.prepare('PRAGMA table_info(user_settings)').all().map((c) => c.name);
+  if (!settingColsPrivacy.includes('receipts_enabled')) {
+    database.exec('ALTER TABLE user_settings ADD COLUMN receipts_enabled INTEGER NOT NULL DEFAULT 1');
+  }
+  const msgColsAlbum = database.prepare('PRAGMA table_info(messages)').all().map((c) => c.name);
+  if (!msgColsAlbum.includes('album_id')) {
+    database.exec('ALTER TABLE messages ADD COLUMN album_id TEXT');
+  }
+  database.exec(`
+    CREATE TABLE IF NOT EXISTS user_blocks (
+      blocker_id INTEGER NOT NULL,
+      blocked_id INTEGER NOT NULL,
+      created_at TEXT NOT NULL,
+      PRIMARY KEY (blocker_id, blocked_id),
+      FOREIGN KEY (blocker_id) REFERENCES users(id),
+      FOREIGN KEY (blocked_id) REFERENCES users(id)
+    );
+    CREATE TABLE IF NOT EXISTS starred_messages (
+      user_id INTEGER NOT NULL,
+      message_id INTEGER NOT NULL,
+      created_at TEXT NOT NULL,
+      PRIMARY KEY (user_id, message_id),
+      FOREIGN KEY (user_id) REFERENCES users(id),
+      FOREIGN KEY (message_id) REFERENCES messages(id)
+    );
+    CREATE TABLE IF NOT EXISTS wishes (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      user_id INTEGER NOT NULL,
+      title TEXT NOT NULL,
+      url TEXT NOT NULL,
+      note TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL,
+      FOREIGN KEY (user_id) REFERENCES users(id)
+    );
+    CREATE TABLE IF NOT EXISTS letters (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      sender_id INTEGER NOT NULL,
+      recipient_id INTEGER NOT NULL,
+      body TEXT NOT NULL,
+      style TEXT NOT NULL,
+      status TEXT NOT NULL DEFAULT 'waiting',
+      created_at TEXT NOT NULL,
+      opened_at TEXT,
+      FOREIGN KEY (sender_id) REFERENCES users(id),
+      FOREIGN KEY (recipient_id) REFERENCES users(id)
+    );
+    CREATE TABLE IF NOT EXISTS letter_sessions (
+      user_id INTEGER PRIMARY KEY,
+      step TEXT NOT NULL,
+      recipient_id INTEGER,
+      body TEXT,
+      updated_at TEXT NOT NULL,
+      FOREIGN KEY (user_id) REFERENCES users(id)
+    );
+  `);
+}
+
+function seedLetterBot(database) {
+  const existing = database.prepare('SELECT id FROM users WHERE username = ?').get('cartas');
+  if (existing) return;
+  const hash = bcrypt.hashSync(crypto.randomBytes(24).toString('hex'), 10);
+  const created = nowIso();
+  const info = database
+    .prepare(
+      `INSERT INTO users (username, password_hash, display_name, role, online, created_at, status_text)
+       VALUES ('cartas', ?, 'Cartas', 'bot', 0, ?, 'Eu escrevo cartas para quem você escolher.')`
+    )
+    .run(hash, created);
+  database
+    .prepare(
+      `INSERT INTO user_settings (user_id, notify_sound, desktop_notifications, theme)
+       VALUES (?, 0, 0, 'dark')`
+    )
+    .run(info.lastInsertRowid);
 }
 
 function seedAdmin(database) {
@@ -352,6 +441,7 @@ async function openDatabase() {
   }
   applySchema(db);
   seedAdmin(db);
+  seedLetterBot(db);
   db.prepare('UPDATE users SET online = 0').run();
   const status = persistenceStatus();
   if (fresh) {

@@ -10,15 +10,16 @@
   <link rel="icon" href="/assets/logo.png" />
   <link rel="apple-touch-icon" href="/assets/apple-touch-icon.png" />
   <link rel="manifest" href="/manifest.webmanifest" />
-  <link rel="stylesheet" href="/css/tema.css?v=lua6" />
-  <link rel="stylesheet" href="/css/app.css?v=lua6" />
-  <link rel="stylesheet" href="/css/moments.css?v=lua6" />
-  <link rel="stylesheet" href="/css/motion.css?v=lua6" />
-  <link rel="stylesheet" href="/css/reveal.css?v=lua6" />
-  <link rel="stylesheet" href="/css/lume.css?v=lua6" />
-  <link rel="stylesheet" href="/css/emoji.css?v=lua6" />
-  <link rel="stylesheet" href="/css/extras.css?v=lua6" />
-  <link rel="stylesheet" href="/css/glow.css?v=lua6" />
+  <link rel="stylesheet" href="/css/tema.css?v=lua7" />
+  <link rel="stylesheet" href="/css/app.css?v=lua7" />
+  <link rel="stylesheet" href="/css/moments.css?v=lua7" />
+  <link rel="stylesheet" href="/css/motion.css?v=lua7" />
+  <link rel="stylesheet" href="/css/reveal.css?v=lua7" />
+  <link rel="stylesheet" href="/css/lume.css?v=lua7" />
+  <link rel="stylesheet" href="/css/emoji.css?v=lua7" />
+  <link rel="stylesheet" href="/css/extras.css?v=lua7" />
+  <link rel="stylesheet" href="/css/glow.css?v=lua7" />
+  <link rel="stylesheet" href="/css/letters.css?v=lua7" />
 </head>
 <body>
   <div class="app-shell" id="shell">
@@ -129,10 +130,10 @@
           <button class="icon-btn" type="button" id="btn-location" aria-label="Enviar localização" title="Enviar localização">
             <svg viewBox="0 0 24 24"><path d="M12 21s7-6.2 7-11a7 7 0 1 0-14 0c0 4.8 7 11 7 11z"/><circle cx="12" cy="10" r="2.2"/></svg>
           </button>
-          <button class="icon-btn" type="button" id="btn-attach" aria-label="Enviar foto ou vídeo">
+          <button class="icon-btn" type="button" id="btn-attach" aria-label="Enviar foto, vídeo ou arquivo">
             <svg viewBox="0 0 24 24"><path d="M21 15V7a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h9"/><circle cx="9" cy="10" r="1.4"/><path d="M21 19l-4.5-4.5L12 19"/></svg>
           </button>
-          <input id="file-image" class="sr-only" type="file" accept="image/jpeg,image/png,image/webp,image/gif,video/mp4,video/webm" />
+          <input id="file-image" class="sr-only" type="file" accept="image/jpeg,image/png,image/webp,image/gif,video/mp4,video/webm,.pdf,.txt,.csv,.zip,.doc,.docx,.xls,.xlsx,.odt" multiple />
           <input id="file-sticker" class="sr-only" type="file" accept="image/jpeg,image/png,image/webp,image/gif" />
           <textarea id="text" rows="1" placeholder="Escreva algo…"></textarea>
           <button class="icon-btn btn-mic-hold" type="button" id="btn-mic" aria-label="Segure para gravar áudio" title="Segure para gravar">
@@ -148,6 +149,6 @@
 
   <div class="toast-stack" id="toasts"></div>
   <script src="/socket.io/socket.io.js"></script>
-  <script type="module" src="/js/chat.js?v=lua6"></script>
+  <script type="module" src="/js/chat.js?v=lua7"></script>
 </body>
 </html>

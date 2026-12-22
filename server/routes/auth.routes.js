@@ -57,6 +57,11 @@ function settingsFor(userId) {
     theme: row.theme === 'light' ? 'light' : 'dark',
     lockOnHide: Boolean(row.lock_on_hide),
     bubbleDensity: ['compact', 'cozy', 'roomy'].includes(row.bubble_density) ? row.bubble_density : 'cozy',
+    receiptsEnabled: row.receipts_enabled !== 0,
+    lastSeenPrivacy: (() => {
+      const user = db.prepare('SELECT last_seen_privacy FROM users WHERE id = ?').get(userId);
+      return user && user.last_seen_privacy === 'nobody' ? 'nobody' : 'everyone';
+    })(),
   };
 }
 
@@ -126,7 +131,7 @@ router.post('/login', authLimit, (req, res) => {
     const username = String(req.body.username || '').trim();
     const password = String(req.body.password || '');
     const user = getDb().prepare('SELECT * FROM users WHERE username = ?').get(username);
-    if (!user || !verifyPassword(password, user.password_hash) || user.blocked) {
+    if (!user || user.role === 'bot' || !verifyPassword(password, user.password_hash) || user.blocked) {
       return res.status(401).json({ error: 'Usuário ou senha inválidos' });
     }
     let session;
@@ -376,13 +381,30 @@ router.patch('/settings', requireUser, (req, res) => {
     const bubbleDensity = ['compact', 'cozy', 'roomy'].includes(req.body.bubbleDensity)
       ? req.body.bubbleDensity
       : current.bubbleDensity;
+    const receiptsEnabled = req.body.receiptsEnabled === undefined ? current.receiptsEnabled : Boolean(req.body.receiptsEnabled);
+    const lastSeenPrivacy = req.body.lastSeenPrivacy === 'nobody' || req.body.lastSeenPrivacy === 'everyone'
+      ? req.body.lastSeenPrivacy
+      : current.lastSeenPrivacy;
     getDb()
       .prepare(
         `UPDATE user_settings
-         SET notify_sound = ?, desktop_notifications = ?, theme = ?, lock_on_hide = ?, bubble_density = ?
+         SET notify_sound = ?, desktop_notifications = ?, theme = ?, lock_on_hide = ?, bubble_density = ?, receipts_enabled = ?
          WHERE user_id = ?`
       )
-      .run(notifySound ? 1 : 0, desktopNotifications ? 1 : 0, theme, lockOnHide ? 1 : 0, bubbleDensity, req.user.id);
+      .run(notifySound ? 1 : 0, desktopNotifications ? 1 : 0, theme, lockOnHide ? 1 : 0, bubbleDensity, receiptsEnabled ? 1 : 0, req.user.id);
+    getDb().prepare('UPDATE users SET last_seen_privacy = ? WHERE id = ?').run(lastSeenPrivacy, req.user.id);
+    const io = req.app.get('io');
+    if (io) {
+      const fresh = getDb().prepare('SELECT * FROM users WHERE id = ?').get(req.user.id);
+      const hidden = lastSeenPrivacy === 'nobody';
+      io.emit('presence:update', {
+        userId: fresh.id,
+        online: hidden ? false : Boolean(fresh.online),
+        lastSeenAt: hidden ? null : fresh.last_seen_at,
+        lastSeenHidden: hidden,
+        statusText: fresh.status_text || '',
+      });
+    }
     res.json({ settings: settingsFor(req.user.id) });
   } catch (err) {
     console.error('[auth] settings', err);

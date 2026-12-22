@@ -43,7 +43,7 @@ function securityHeaders(_req, res, next) {
 }
 
 function safeStoredName(name) {
-  return typeof name === 'string' && /^[a-f0-9]{32,64}\.(jpg|png|webp|gif|webm|mp4|ogg|bin)$/.test(name);
+  return typeof name === 'string' && /^[a-f0-9]{32,64}\.(jpg|png|webp|gif|webm|mp4|ogg|bin|pdf|txt|csv|zip|doc|docx|xls|xlsx|odt)$/.test(name);
 }
 
 module.exports = {
