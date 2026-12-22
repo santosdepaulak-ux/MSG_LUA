@@ -704,7 +704,7 @@ img.sticker { width: 148px; height: 148px; object-fit: contain; }
   #active-chat::after { right: 12px; top: 80px; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .bubble.fresh, .bubble.flash, .typing-dots i { animation: none; }
+  .typing-dots i { animation: none; }
 }
 @media (max-width: 860px) and (min-width: 481px) {
   .app-shell { grid-template-columns: 300px 1fr; }

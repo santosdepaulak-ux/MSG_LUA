@@ -85,7 +85,15 @@ app.get('/sw.js', (_req, res) => {
   res.sendFile(path.join(PUBLIC_DIR, 'sw.js'));
 });
 
-app.use(express.static(PUBLIC_DIR, { index: false, dotfiles: 'deny' }));
+app.use(express.static(PUBLIC_DIR, {
+  index: false,
+  dotfiles: 'deny',
+  setHeaders(res, filePath) {
+    if (/\.(?:js|css|html)$/i.test(filePath)) {
+      res.setHeader('Cache-Control', 'no-store');
+    }
+  },
+}));
 
 function pageUser(req) {
   return loadUserFromToken(readToken(req));

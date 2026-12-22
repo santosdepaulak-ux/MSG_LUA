@@ -17,13 +17,13 @@
 }
 
 @keyframes lua-slide-in {
-  from { opacity: 0; transform: translateX(-18px); }
-  to { opacity: 1; transform: translateX(0); }
+  from { opacity: 0; transform: translate(-36px, 18px) scale(0.88); }
+  to { opacity: 1; transform: none; }
 }
 
 @keyframes lua-slide-out {
-  from { opacity: 0; transform: translateX(18px); }
-  to { opacity: 1; transform: translateX(0); }
+  from { opacity: 0; transform: translate(36px, 22px) scale(0.88); }
+  to { opacity: 1; transform: none; }
 }
 
 @keyframes lua-pulse-soft {
@@ -61,10 +61,11 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  *, *::before, *::after {
-    animation-duration: 0.01ms !important;
-    animation-iteration-count: 1 !important;
-    transition-duration: 0.01ms !important;
+  .empty-chat img,
+  .record-hud .bars i,
+  .typing-dots i,
+  .spotify-fab svg {
+    animation: none !important;
   }
 }
 
@@ -94,20 +95,61 @@
 }
 
 .bubble {
-  animation: none;
   transition: transform 0.15s ease, box-shadow 0.2s ease;
 }
 
 .bubble.fresh.in {
-  animation: lua-slide-in 0.32s cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: lua-slide-in 0.46s cubic-bezier(0.18, 0.9, 0.22, 1) both;
 }
 
 .bubble.fresh.out {
-  animation: lua-slide-out 0.32s cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: lua-slide-out 0.46s cubic-bezier(0.18, 0.9, 0.22, 1) both;
 }
 
 .bubble.sticker.fresh {
-  animation: lua-pop-in 0.42s cubic-bezier(0.2, 1.2, 0.3, 1) both;
+  animation: lua-pop-in 0.56s cubic-bezier(0.2, 1.2, 0.3, 1) both;
+}
+
+.send-ghost {
+  position: fixed;
+  left: 0;
+  top: 0;
+  z-index: 92;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: #1f8f5a;
+  color: #f4fffb;
+  pointer-events: none;
+  box-shadow: 0 8px 22px rgba(20, 59, 36, 0.4);
+}
+
+.send-ghost svg {
+  width: 18px;
+  height: 18px;
+}
+
+.unread {
+  animation: lua-pulse-soft 1.6s ease-out infinite;
+}
+
+.auth-card {
+  animation: lua-fade-up 0.55s cubic-bezier(0.2, 0.85, 0.2, 1) both;
+}
+
+.brand img,
+.auth-card .brand img {
+  animation: lua-float 4.2s ease-in-out infinite;
+}
+
+.stat-card {
+  animation: lua-fade-up 0.45s ease both;
+}
+
+.chat-pane, .sidebar {
+  animation: lua-fade-up 0.4s ease both;
 }
 
 .bubble.expiring {
