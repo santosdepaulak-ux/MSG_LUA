@@ -108,6 +108,15 @@ router.get('/letters/pending', (req, res) => {
   res.json({ letters: letters.pendingFor(req.user.id) });
 });
 
+router.get('/letters/mailbox', (req, res) => {
+  try {
+    res.json({ letters: letters.mailboxFor(req.user.id) });
+  } catch (err) {
+    console.error('[letters] mailbox', err);
+    res.status(500).json({ error: 'Não foi possível abrir o correio.' });
+  }
+});
+
 router.get('/letters/session', (req, res) => {
   try {
     res.json(letters.sessionState(req.user.id));

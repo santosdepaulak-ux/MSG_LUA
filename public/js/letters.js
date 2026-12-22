@@ -170,3 +170,26 @@ export async function showPendingLetters(letters, onOpen) {
     await showLetter(letter, { onOpen });
   }
 }
+
+export function showSavedLetter(letter) {
+  return new Promise((resolve) => {
+    const stage = document.createElement('div');
+    stage.className = 'letter-stage';
+    const view = document.createElement('div');
+    view.className = 'letter-image';
+    const img = document.createElement('img');
+    img.alt = `Carta de ${letter.sender ? letter.sender.displayName : 'alguém'}`;
+    img.src = drawLetterImage(letter);
+    const close = document.createElement('button');
+    close.type = 'button';
+    close.className = 'solid';
+    close.textContent = 'Fechar carta';
+    view.append(img, close);
+    stage.appendChild(view);
+    document.body.appendChild(stage);
+    close.addEventListener('click', () => {
+      stage.remove();
+      resolve(letter);
+    });
+  });
+}

@@ -73,10 +73,13 @@ function clearSession(userId) {
 function findRecipient(raw, senderId) {
   const text = String(raw || '').trim().replace(/^@/, '').toLowerCase();
   if (!text) return null;
+  const plain = text.normalize('NFD').replace(/\p{M}/gu, '');
+  if (plain === 'eu' || plain === 'mim' || plain === 'para mim') {
+    return chatService.getUserById(senderId);
+  }
   const users = getDb()
     .prepare("SELECT * FROM users WHERE role = 'user' AND blocked = 0")
-    .all()
-    .filter((user) => user.id !== senderId);
+    .all();
   return (
     users.find((user) => user.username.toLowerCase() === text) ||
     users.find((user) => user.display_name.toLowerCase() === text) ||
@@ -89,16 +92,17 @@ function listRecipients(senderId) {
     .prepare(
       `SELECT id, username, display_name, avatar_path
        FROM users
-       WHERE role = 'user' AND blocked = 0 AND id != ?
-       ORDER BY display_name COLLATE NOCASE, username COLLATE NOCASE`
+       WHERE role = 'user' AND blocked = 0
+       ORDER BY CASE WHEN id = ? THEN 0 ELSE 1 END, display_name COLLATE NOCASE, username COLLATE NOCASE`
     )
     .all(senderId)
-    .filter((user) => !chatService.isBlockedEitherWay(senderId, user.id))
+    .filter((user) => user.id === senderId || !chatService.isBlockedEitherWay(senderId, user.id))
     .map((user) => ({
       id: user.id,
       username: user.username,
-      displayName: user.display_name,
+      displayName: user.id === senderId ? 'Você' : user.display_name,
       avatarPath: user.avatar_path || null,
+      self: user.id === senderId,
     }));
 }
 
@@ -165,9 +169,17 @@ function publicLetter(row) {
     styleLabel: STYLES[row.style] || 'Carta',
     status: row.status,
     createdAt: row.created_at,
+    openedAt: row.opened_at || null,
     sender: sender ? { id: sender.id, displayName: sender.display_name, username: sender.username } : null,
     recipient: recipient ? { id: recipient.id, displayName: recipient.display_name, username: recipient.username } : null,
   };
+}
+
+function mailboxFor(userId) {
+  return getDb()
+    .prepare('SELECT * FROM letters WHERE recipient_id = ? ORDER BY id DESC LIMIT 200')
+    .all(userId)
+    .map(publicLetter);
 }
 
 function pendingFor(userId) {
@@ -217,12 +229,13 @@ function handleUserText(chatId, userId, content) {
       replies.push(botSay(chatId, 'Não achei essa pessoa. Toque no nome dela na lista.'));
       return { handled: true, replies, letter: null };
     }
-    if (chatService.isBlockedEitherWay(userId, recipient.id)) {
+    if (recipient.id !== userId && chatService.isBlockedEitherWay(userId, recipient.id)) {
       replies.push(botSay(chatId, 'Não consigo mandar carta para essa pessoa porque a conversa está bloqueada.'));
       return { handled: true, replies, letter: null };
     }
     saveSession(userId, 'body', recipient.id, null);
-    replies.push(botSay(chatId, `Carta para ${recipient.display_name}. Agora escreva o texto da carta.`));
+    const who = recipient.id === userId ? 'você' : recipient.display_name;
+    replies.push(botSay(chatId, `Carta para ${who}. Agora escreva o texto da carta.`));
     return { handled: true, replies, letter: null };
   }
 
@@ -245,12 +258,11 @@ function handleUserText(chatId, userId, content) {
     const letter = createLetter(userId, session.recipient_id, session.body, style);
     clearSession(userId);
     const recipient = chatService.getUserById(session.recipient_id);
-    replies.push(
-      botSay(
-        chatId,
-        `Pronto. ${STYLES[style]} para ${recipient.display_name} vai aparecer quando essa pessoa desbloquear o app.`
-      )
-    );
+    const who = recipient.id === userId ? 'você' : recipient.display_name;
+    const when = recipient.id === userId
+      ? 'vai ficar no seu correio e aparecer quando você desbloquear o app.'
+      : 'vai aparecer quando essa pessoa desbloquear o app.';
+    replies.push(botSay(chatId, `Pronto. ${STYLES[style]} para ${who} ${when}`));
     return { handled: true, replies, letter: publicLetter(letter) };
   }
 
@@ -265,6 +277,7 @@ module.exports = {
   ensureWelcome,
   handleUserText,
   pendingFor,
+  mailboxFor,
   openLetter,
   publicLetter,
   sessionState,

@@ -1,5 +1,5 @@
 import {
-  api, getToken, setToken, toast, mediaUrl, formatTime, formatDayLabel, sameCalendarDay,
+  api, getToken, setToken, toast, mediaUrl, formatTime, formatDateTime, formatDayLabel, sameCalendarDay,
   renderAvatar, lastSeenLabel, restoreSession,
 } from './api.js';
 import { connectSocket } from './socket.js';
@@ -15,7 +15,7 @@ import { EMOJI_PACK, EMOJI_CREDIT, lookupEmoji, emojiSrc } from './emoji-pack.js
 import { createCalls } from './calls.js';
 import { dismissLayer, dismissLayers, playAppEnter, playChatLeave, playLockVeil, playUnlockBloom } from './glow.js';
 import { playMoonHeart } from './ritual.js';
-import { showLetter, showPendingLetters } from './letters.js';
+import { showLetter, showPendingLetters, showSavedLetter } from './letters.js';
 
 const state = {
   me: null,
@@ -141,6 +141,7 @@ async function boot() {
     await refreshChats();
     connect();
     await revealPendingLetters();
+    refreshMailboxCount().catch(() => {});
     await ensureNotificationPermission();
     const wanted = Number(new URLSearchParams(location.search).get('chat'));
     if (wanted) openChat(wanted);
@@ -272,6 +273,7 @@ function connect() {
   state.socket.on('connect_error', () => toast('Sem conexão em tempo real.', 'error'));
   state.socket.on('letter:new', () => {
     revealPendingLetters().catch(() => {});
+    refreshMailboxCount().catch(() => {});
   });
   state.socket.on('disconnect', () => {
     if (calls.active()) calls.hangup(false);
@@ -611,6 +613,7 @@ async function revealPendingLetters() {
       return opened.letter;
     });
     playMoonHeart('Carta guardada');
+    refreshMailboxCount().catch(() => {});
   } catch (err) {
     toast(err.message, 'error');
   } finally {
@@ -808,7 +811,7 @@ async function syncLetterPeople() {
     const term = search.value.trim().toLowerCase();
     body.replaceChildren();
     const visible = people.filter((person) => {
-      const name = `${person.displayName || ''} ${person.username || ''}`.toLowerCase();
+      const name = `${person.displayName || ''} ${person.username || ''} ${person.self ? 'eu mim voce' : ''}`.toLowerCase();
       return !term || name.includes(term);
     });
     if (!visible.length) {
@@ -824,7 +827,7 @@ async function syncLetterPeople() {
       const row = document.createElement('tr');
       row.tabIndex = 0;
       row.setAttribute('role', 'button');
-      row.setAttribute('aria-label', `Enviar carta para ${person.displayName}`);
+      row.setAttribute('aria-label', person.self ? 'Enviar carta para você' : `Enviar carta para ${person.displayName}`);
       const nameCell = document.createElement('td');
       const wrap = document.createElement('div');
       wrap.className = 'letter-person';
@@ -2199,6 +2202,78 @@ async function openWishes(userId, chatId) {
   }
 }
 
+async function refreshMailboxCount() {
+  const label = document.getElementById('mailbox-count');
+  if (!label) return;
+  try {
+    const data = await api('/api/letters/mailbox');
+    const letters = data.letters || [];
+    const fresh = letters.filter((letter) => letter.status === 'waiting').length;
+    if (!letters.length) label.textContent = 'Nenhuma carta ainda';
+    else if (fresh) label.textContent = fresh === 1 ? '1 carta nova' : `${fresh} cartas novas`;
+    else label.textContent = letters.length === 1 ? '1 carta guardada' : `${letters.length} cartas guardadas`;
+  } catch {
+    label.textContent = 'Cartas recebidas';
+  }
+}
+
+async function openMailbox() {
+  try {
+    const data = await api('/api/letters/mailbox');
+    const letters = data.letters || [];
+    openSheet('Correio', (sheet, close) => {
+      const help = document.createElement('p');
+      help.className = 'muted';
+      help.textContent = 'Aqui ficam todas as cartas que você recebeu.';
+      sheet.appendChild(help);
+      if (!letters.length) {
+        const empty = document.createElement('p');
+        empty.textContent = 'Nenhuma carta no correio ainda.';
+        sheet.appendChild(empty);
+        return;
+      }
+      const list = document.createElement('div');
+      list.className = 'mailbox-list';
+      letters.forEach((letter) => {
+        const card = document.createElement('button');
+        card.type = 'button';
+        card.className = letter.status === 'waiting' ? 'mailbox-card is-new' : 'mailbox-card';
+        const from = document.createElement('strong');
+        const senderName = letter.sender ? letter.sender.displayName : 'Alguém';
+        from.textContent = letter.sender && state.me && letter.sender.id === state.me.id ? 'De você' : `De ${senderName}`;
+        const style = document.createElement('span');
+        style.textContent = letter.styleLabel || 'Carta';
+        const when = document.createElement('small');
+        when.textContent = formatDateTime(letter.createdAt) || '';
+        card.append(from, style, when);
+        card.addEventListener('click', async () => {
+          close();
+          try {
+            if (letter.status === 'waiting') {
+              await showLetter(letter, {
+                onOpen: async (item) => {
+                  const opened = await api(`/api/letters/${item.id}/open`, { method: 'POST', json: {} });
+                  return opened.letter;
+                },
+              });
+            } else {
+              const opened = await api(`/api/letters/${letter.id}/open`, { method: 'POST', json: {} });
+              await showSavedLetter(opened.letter);
+            }
+            refreshMailboxCount().catch(() => {});
+          } catch (err) {
+            toast(err.message, 'error');
+          }
+        });
+        list.appendChild(card);
+      });
+      sheet.appendChild(list);
+    });
+  } catch (err) {
+    toast(err.message, 'error');
+  }
+}
+
 async function openProfile() {
   const me = await api('/api/auth/me');
   state.me = me.user;
@@ -2524,12 +2599,22 @@ async function openProfile() {
       block('Avisos e aparência', [sound, desktop, theme, density, notifyBtn, install]),
       block('Privacidade', privacyNodes()),
       block('Desejos e presentes', wishNodes()),
+      block('Correio', [mailboxProfileButton()]),
       block('Favoritas', favoriteNodes()),
       block('Contatos bloqueados', blockedNodes()),
       block('Sessões ativas', [sessionsHelp, sessionsList]),
       block('Conta', [accountActions])
     );
   });
+}
+
+function mailboxProfileButton() {
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.className = 'ghost';
+  button.textContent = 'Abrir correio';
+  button.addEventListener('click', () => openMailbox());
+  return button;
 }
 
 function check(label, value, onChange) {
@@ -3016,6 +3101,7 @@ els.search.addEventListener('input', renderChatList);
 document.getElementById('btn-new').addEventListener('click', () => openDirectory().catch((err) => toast(err.message, 'error')));
 document.getElementById('btn-group').addEventListener('click', () => openGroupCreator().catch((err) => toast(err.message, 'error')));
 document.getElementById('btn-profile').addEventListener('click', () => openProfile().catch((err) => toast(err.message, 'error')));
+document.getElementById('btn-mailbox').addEventListener('click', () => openMailbox().catch((err) => toast(err.message, 'error')));
 
 async function lockFromButton() {
   await playLockVeil();
@@ -3042,6 +3128,7 @@ async function lockFromButton() {
     playAppEnter();
     playUnlockBloom();
     await revealPendingLetters();
+    refreshMailboxCount().catch(() => {});
   } catch (err) {
     toast(err.message, 'error');
   }
