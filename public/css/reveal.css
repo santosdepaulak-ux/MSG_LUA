@@ -1,0 +1,384 @@
+/* Ritual de abertura: lua → coração branco */
+
+.lua-reveal {
+  position: fixed;
+  inset: 0;
+  z-index: 120;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  pointer-events: none;
+  isolation: isolate;
+  background:
+    radial-gradient(ellipse 90% 70% at 50% 42%, rgba(255, 236, 210, 0.22), transparent 58%),
+    radial-gradient(ellipse 70% 55% at 18% 18%, rgba(120, 170, 255, 0.28), transparent 55%),
+    radial-gradient(ellipse 65% 50% at 86% 78%, rgba(31, 191, 133, 0.22), transparent 50%),
+    linear-gradient(165deg, #050d14 0%, #0b1c2a 42%, #10261f 100%);
+  animation: reveal-stage-in 0.45s ease both;
+}
+
+.lua-reveal.is-leaving {
+  animation: reveal-stage-out 0.7s cubic-bezier(0.4, 0, 0.2, 1) forwards;
+}
+
+.lua-reveal .veil {
+  position: absolute;
+  inset: -20%;
+  background:
+    conic-gradient(from 210deg at 50% 48%,
+      rgba(255, 245, 220, 0.0),
+      rgba(255, 220, 170, 0.14),
+      rgba(140, 190, 255, 0.12),
+      rgba(90, 220, 170, 0.1),
+      rgba(255, 245, 220, 0.0));
+  animation: reveal-veil-spin 7s linear infinite;
+  opacity: 0.85;
+  filter: blur(18px);
+}
+
+.lua-reveal .aurora {
+  position: absolute;
+  inset: 0;
+  background:
+    linear-gradient(115deg, transparent 20%, rgba(255, 210, 150, 0.12) 45%, transparent 70%),
+    linear-gradient(245deg, transparent 15%, rgba(120, 180, 255, 0.14) 50%, transparent 75%);
+  background-size: 200% 200%;
+  animation: reveal-aurora 2.8s ease-in-out infinite alternate;
+  mix-blend-mode: screen;
+}
+
+.lua-reveal .rays {
+  position: absolute;
+  width: min(120vw, 920px);
+  height: min(120vw, 920px);
+  border-radius: 50%;
+  background: repeating-conic-gradient(
+    from 0deg,
+    rgba(255, 245, 220, 0.09) 0deg 8deg,
+    transparent 8deg 22deg
+  );
+  opacity: 0;
+  transform: scale(0.55);
+  filter: blur(1px);
+  animation: reveal-rays 1.8s 0.35s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.lua-reveal .bloom {
+  position: absolute;
+  width: 220px;
+  height: 220px;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(255, 250, 235, 0.55) 0%, rgba(255, 220, 170, 0.18) 42%, transparent 70%);
+  filter: blur(8px);
+  opacity: 0;
+  animation: reveal-bloom 1.6s 0.2s ease both;
+}
+
+.lua-reveal .burst {
+  position: absolute;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: radial-gradient(circle, #fff8e8 0%, rgba(255, 230, 180, 0.4) 40%, transparent 70%);
+  opacity: 0;
+  transform: scale(0.2);
+  animation: reveal-burst 0.9s 1.55s cubic-bezier(0.15, 1, 0.3, 1) both;
+}
+
+.lua-reveal .glyph {
+  position: relative;
+  width: min(168px, 42vw);
+  height: min(168px, 42vw);
+  display: grid;
+  place-items: center;
+  z-index: 2;
+  filter: drop-shadow(0 0 28px rgba(255, 236, 200, 0.45));
+}
+
+.lua-reveal .moon,
+.lua-reveal .heart {
+  position: absolute;
+  inset: 0;
+  margin: auto;
+  width: 78%;
+  height: 78%;
+}
+
+.lua-reveal .moon {
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 30%, #fff8e6, #f2d9a8 48%, #d9b778 100%);
+  box-shadow:
+    inset -18px -8px 0 0 rgba(5, 13, 20, 0.92),
+    0 0 40px rgba(255, 230, 180, 0.35);
+  animation: reveal-moon 1.55s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.lua-reveal .heart {
+  opacity: 0;
+  transform: scale(0.55) rotate(-8deg);
+  animation: reveal-heart 1.1s 1.35s cubic-bezier(0.2, 1.15, 0.3, 1) both;
+}
+
+.lua-reveal .heart svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+  filter: drop-shadow(0 0 18px rgba(255, 255, 255, 0.55));
+}
+
+.lua-reveal .caption {
+  position: absolute;
+  bottom: max(18vh, 88px);
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 3;
+  margin: 0;
+  font-size: clamp(0.95rem, 2.6vw, 1.15rem);
+  letter-spacing: 0.28em;
+  text-transform: uppercase;
+  color: rgba(255, 248, 235, 0.88);
+  text-shadow: 0 0 24px rgba(255, 230, 180, 0.45);
+  opacity: 0;
+  animation: reveal-caption 1s 0.55s ease both;
+}
+
+.lua-reveal .sparks {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+}
+
+.lua-reveal .sparks i {
+  position: absolute;
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: #fff6df;
+  box-shadow: 0 0 10px rgba(255, 240, 200, 0.8);
+  opacity: 0;
+  animation: reveal-spark 1.6s ease-out both;
+}
+
+.gate.has-glow {
+  background:
+    radial-gradient(ellipse 80% 55% at 50% 18%, rgba(255, 230, 180, 0.16), transparent 55%),
+    radial-gradient(900px 480px at 10% -10%, rgba(31, 191, 133, 0.2), transparent 50%),
+    radial-gradient(700px 420px at 90% 100%, rgba(90, 150, 255, 0.16), transparent 48%),
+    linear-gradient(165deg, #050d14, #0a1c28 55%, #07151c);
+}
+
+.gate-card.gate-enter {
+  animation: reveal-card-in 0.45s cubic-bezier(0.22, 1, 0.36, 1) both;
+  backdrop-filter: blur(18px);
+  box-shadow:
+    0 18px 50px rgba(0, 0, 0, 0.35),
+    0 0 0 1px rgba(255, 236, 210, 0.08),
+    0 0 40px rgba(31, 191, 133, 0.08);
+}
+
+.gate-orb {
+  width: 54px;
+  height: 54px;
+  margin: 0 auto 14px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 30%, #fff8e6, #f2d9a8 48%, #d9b778 100%);
+  box-shadow:
+    inset -12px -6px 0 0 rgba(5, 13, 20, 0.9),
+    0 0 24px rgba(255, 230, 180, 0.28);
+  animation: lua-float 4s ease-in-out infinite;
+}
+
+#active-chat.chat-enter .topbar {
+  animation: chat-head-in 0.42s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+#active-chat.chat-enter #chat-avatar {
+  animation: chat-avatar-in 0.5s 0.05s cubic-bezier(0.2, 1.2, 0.3, 1) both;
+}
+
+#active-chat.chat-enter .composer {
+  animation: chat-composer-in 0.4s 0.08s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+#active-chat.chat-enter::before {
+  animation: chat-light-sweep 1.1s ease both, lua-twinkle 5.5s ease-in-out 1.1s infinite;
+}
+
+.messages.opening .bubble {
+  animation: chat-bubble-rise 0.38s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.chat-open-flare {
+  position: absolute;
+  inset: 68px 0 0;
+  pointer-events: none;
+  z-index: 2;
+  background:
+    linear-gradient(100deg, transparent 20%, rgba(255, 240, 210, 0.14) 50%, transparent 80%);
+  opacity: 0;
+  transform: translateX(-30%);
+  animation: chat-flare 0.85s ease both;
+}
+
+@keyframes reveal-stage-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes reveal-stage-out {
+  0% { opacity: 1; filter: blur(0); }
+  55% { opacity: 1; filter: blur(0); }
+  100% { opacity: 0; filter: blur(10px); }
+}
+
+@keyframes reveal-veil-spin {
+  to { transform: rotate(360deg); }
+}
+
+@keyframes reveal-aurora {
+  from { background-position: 0% 40%, 100% 60%; }
+  to { background-position: 80% 60%, 20% 40%; }
+}
+
+@keyframes reveal-rays {
+  0% { opacity: 0; transform: scale(0.55) rotate(0deg); }
+  40% { opacity: 0.55; }
+  100% { opacity: 0.28; transform: scale(1.05) rotate(28deg); }
+}
+
+@keyframes reveal-bloom {
+  0% { opacity: 0; transform: scale(0.4); }
+  45% { opacity: 1; transform: scale(1.15); }
+  100% { opacity: 0.7; transform: scale(1); }
+}
+
+@keyframes reveal-burst {
+  0% { opacity: 0; transform: scale(0.2); }
+  35% { opacity: 1; }
+  100% { opacity: 0; transform: scale(18); }
+}
+
+@keyframes reveal-moon {
+  0% { opacity: 0; transform: scale(0.55) rotate(-18deg); }
+  45% { opacity: 1; transform: scale(1.08) rotate(0deg); }
+  78% { opacity: 1; transform: scale(1) rotate(4deg); }
+  100% { opacity: 0; transform: scale(1.25) rotate(10deg); }
+}
+
+@keyframes reveal-heart {
+  0% { opacity: 0; transform: scale(0.45) rotate(-10deg); }
+  55% { opacity: 1; transform: scale(1.14) rotate(2deg); }
+  78% { opacity: 1; transform: scale(0.96) rotate(0deg); }
+  100% { opacity: 1; transform: scale(1) rotate(0deg); }
+}
+
+@keyframes reveal-caption {
+  from { opacity: 0; letter-spacing: 0.55em; transform: translate(-50%, 10px); }
+  to { opacity: 1; letter-spacing: 0.28em; transform: translate(-50%, 0); }
+}
+
+@keyframes reveal-spark {
+  0% { opacity: 0; transform: translate3d(0, 8px, 0) scale(0.4); }
+  25% { opacity: 1; }
+  100% { opacity: 0; transform: translate3d(var(--dx), var(--dy), 0) scale(0.2); }
+}
+
+@keyframes reveal-card-in {
+  from { opacity: 0; transform: translateY(16px) scale(0.98); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+@keyframes chat-head-in {
+  from { opacity: 0; transform: translateY(-12px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+@keyframes chat-avatar-in {
+  from { opacity: 0; transform: scale(0.7); }
+  to { opacity: 1; transform: scale(1); }
+}
+
+@keyframes chat-composer-in {
+  from { opacity: 0; transform: translateY(16px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+@keyframes chat-bubble-rise {
+  from { opacity: 0; transform: translateY(14px) scale(0.98); }
+  to { opacity: 1; transform: none; }
+}
+
+@keyframes chat-light-sweep {
+  0% { opacity: 0.2; filter: brightness(1); }
+  40% { opacity: 0.85; filter: brightness(1.25); }
+  100% { opacity: 0.35; filter: brightness(1); }
+}
+
+@keyframes chat-flare {
+  0% { opacity: 0; transform: translateX(-40%); }
+  35% { opacity: 0.9; }
+  100% { opacity: 0; transform: translateX(45%); }
+}
+
+@keyframes app-awaken {
+  from { opacity: 0.35; filter: saturate(0.7) brightness(0.85); }
+  to { opacity: 1; filter: none; }
+}
+
+body.app-awakened .app-shell,
+body.app-awakened .admin-shell {
+  animation: app-awaken 0.85s ease both;
+}
+
+.gate-card .primary {
+  position: relative;
+  overflow: hidden;
+  box-shadow: 0 0 0 0 rgba(255, 230, 180, 0.0);
+  transition: transform 0.15s ease, box-shadow 0.25s ease;
+}
+
+.gate-card .primary::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(110deg, transparent 30%, rgba(255, 255, 255, 0.28) 50%, transparent 70%);
+  transform: translateX(-120%);
+  animation: gate-sheen 2.4s ease-in-out infinite;
+}
+
+.gate-card .primary:hover {
+  box-shadow: 0 0 24px rgba(31, 191, 133, 0.35);
+}
+
+@keyframes gate-sheen {
+  0%, 55% { transform: translateX(-120%); }
+  80%, 100% { transform: translateX(120%); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .lua-reveal,
+  .lua-reveal .veil,
+  .lua-reveal .aurora,
+  .lua-reveal .rays,
+  .lua-reveal .bloom,
+  .lua-reveal .burst,
+  .lua-reveal .moon,
+  .lua-reveal .heart,
+  .lua-reveal .caption,
+  .lua-reveal .sparks i,
+  .gate-orb,
+  .gate-card.gate-enter,
+  #active-chat.chat-enter .topbar,
+  #active-chat.chat-enter #chat-avatar,
+  #active-chat.chat-enter .composer,
+  #active-chat.chat-enter::before,
+  .messages.opening .bubble,
+  .chat-open-flare,
+  body.app-awakened .app-shell,
+  body.app-awakened .admin-shell,
+  .gate-card .primary::after {
+    animation: none !important;
+  }
+  .lua-reveal .moon { opacity: 0; }
+  .lua-reveal .heart { opacity: 1; transform: none; }
+}

@@ -1,5 +1,6 @@
 import {
-  api, getToken, setToken, toast, mediaUrl, formatTime, renderAvatar, lastSeenLabel, restoreSession,
+  api, getToken, setToken, toast, mediaUrl, formatTime, formatDayLabel, sameCalendarDay,
+  renderAvatar, lastSeenLabel, restoreSession,
 } from './api.js';
 import { connectSocket } from './socket.js';
 import {
@@ -8,7 +9,7 @@ import {
 import { createRecorder, renderAudioPlayer } from './audio.js';
 import { ensureAppOpen, lockApp } from './gate.js';
 import { forgetAccount, rememberAccount } from './accounts.js';
-import { noteMessageMoment } from './moments.js';
+import { noteMessageMoment, burstHeartsAt } from './moments.js';
 
 const state = {
   me: null,
@@ -34,6 +35,7 @@ const state = {
   hasMore: true,
   loadingOlder: false,
   wallpapers: null,
+  openingChatUntil: 0,
 };
 
 const DRAFT_KEY = 'lua_drafts';
@@ -85,7 +87,12 @@ const els = {
   search: document.getElementById('search'),
   text: document.getElementById('text'),
   typing: document.getElementById('typing'),
+  scrollFab: document.getElementById('scroll-fab'),
 };
+
+let lastTap = { id: null, at: 0 };
+let suppressBubbleClick = false;
+let bubbleMenuTimer = null;
 
 function applyTheme(theme) {
   document.documentElement.dataset.theme = theme === 'light' ? 'light' : 'dark';
@@ -103,6 +110,7 @@ async function boot() {
   try {
     const me = await ensureAppOpen();
     if (!me) return;
+    document.body.classList.add('app-awakened');
     if (me.user.role === 'admin') {
       location.replace('/admin');
       return;
@@ -156,10 +164,14 @@ function renderChatList() {
     els.chatList.appendChild(empty);
     return;
   }
-  items.forEach((chat) => {
+  items.forEach((chat, index) => {
     const btn = document.createElement('button');
     btn.className = `chat-item${chat.id === state.activeId ? ' active' : ''}`;
     btn.type = 'button';
+    if (index < 12) {
+      btn.classList.add('stagger-in');
+      btn.style.animationDelay = `${Math.min(index, 10) * 28}ms`;
+    }
     const avatar = document.createElement('div');
     avatar.className = 'avatar';
     renderAvatar(avatar, chat.peer || { displayName: chat.title, online: chat.type === 'group' && chat.onlineCount > 0 });
@@ -257,7 +269,8 @@ function connect() {
       }
       if (message.senderId === state.me.id) message.status = statusOf(message);
     });
-    renderMessages(false);
+    if (chatStillOpening()) softUpdateTicks();
+    else renderMessages(false);
   });
   state.socket.on('typing', (payload) => {
     if (payload.chatId !== state.activeId) return;
@@ -272,6 +285,12 @@ function connect() {
     els.typing.append(label, dots);
   });
   state.socket.on('presence:update', (payload) => {
+    const active = activeChat();
+    const wasOfflinePeer = active
+      && active.peer
+      && active.peer.id === payload.userId
+      && !active.peer.online
+      && payload.online;
     state.chats.forEach((chat) => {
       if (chat.peer && chat.peer.id === payload.userId) {
         chat.peer.online = payload.online;
@@ -287,6 +306,14 @@ function connect() {
     });
     renderChatList();
     renderHeader();
+    if (wasOfflinePeer) {
+      const status = document.getElementById('chat-status');
+      if (status) {
+        status.classList.remove('just-online');
+        void status.offsetWidth;
+        status.classList.add('just-online');
+      }
+    }
   });
   state.socket.on('single-view:opened', (payload) => {
     if (payload.chatId !== state.activeId || payload.userId !== state.me.id) return;
@@ -324,7 +351,24 @@ function updateReceipt(payload, kind) {
   const receipt = message.receipts.find((item) => item.userId === payload.userId);
   if (receipt && kind === 'delivered') receipt.deliveredAt = payload.deliveredAt;
   if (message.senderId === state.me.id) message.status = statusOf(message);
-  renderMessages(false);
+  if (chatStillOpening()) softUpdateTicks();
+  else renderMessages(false);
+}
+
+function softUpdateTicks() {
+  state.messages.forEach((message) => {
+    if (message.senderId !== state.me.id || message.deletedForAll) return;
+    const bubble = els.messages.querySelector(`[data-id="${message.id}"]`);
+    if (!bubble) return;
+    const ticks = bubble.querySelector('.ticks');
+    if (!ticks) return;
+    const status = message.pending ? 'pending' : message.status || 'sent';
+    if (ticks.dataset.status === status) return;
+    ticks.dataset.status = status;
+    ticks.title = receiptTitle(message);
+    ticks.innerHTML = tickSvg(status);
+    ticks.classList.add('tick-pop');
+  });
 }
 
 async function onIncoming(message) {
@@ -366,21 +410,45 @@ async function openChat(chatId) {
   els.empty.classList.add('hidden');
   els.active.classList.remove('hidden');
   els.active.style.display = 'flex';
+  els.active.classList.remove('chat-enter');
+  void els.active.offsetWidth;
+  els.active.classList.add('chat-enter');
+  state.openingChatUntil = Date.now() + 950;
+  playChatOpenFlare();
   renderChatList();
   renderHeader();
   applyWallpaper();
   els.messages.innerHTML = '<div class="loading-block"><div class="spinner"></div></div>';
+  syncScrollFab();
   if (state.socket) state.socket.emit('chat:join', { chatId });
   try {
     const data = await api(`/api/messages/chat/${chatId}?limit=60`);
+    if (state.activeId !== chatId) return;
     state.messages = data.messages;
     state.hasMore = data.messages.length >= 60;
-    renderMessages(true);
-    await markRead(chatId);
-    await refreshChats();
+    renderMessages(true, { opening: true });
+    // Deixa a entrada das bolhas terminar antes de re-render por leitura/lista.
+    window.setTimeout(() => {
+      if (state.activeId !== chatId) return;
+      markRead(chatId).catch(() => {});
+      refreshChats().catch(() => {});
+    }, 720);
   } catch (err) {
     toast(err.message, 'error');
   }
+}
+
+function chatStillOpening() {
+  return Date.now() < (state.openingChatUntil || 0);
+}
+
+function playChatOpenFlare() {
+  if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  els.active.querySelectorAll('.chat-open-flare').forEach((node) => node.remove());
+  const flare = document.createElement('div');
+  flare.className = 'chat-open-flare';
+  els.active.appendChild(flare);
+  setTimeout(() => flare.remove(), 900);
 }
 
 function applyWallpaper() {
@@ -508,12 +576,19 @@ function tickSvg(status) {
   return `<svg viewBox="0 0 20 12"><path d="M1.5 6.5l3 3 6-7" fill="none" stroke="${color}" stroke-width="1.6"/><path d="M7 6.5l3 3 6-7" fill="none" stroke="${color}" stroke-width="1.6"/></svg>`;
 }
 
-function renderMessages(scroll) {
+function renderMessages(scroll, options = {}) {
+  if (chatStillOpening() && !options.opening && !options.force && !scroll) {
+    softUpdateTicks();
+    syncScrollFab();
+    return;
+  }
   const chat = activeChat();
   const wallpaperClass = [...els.messages.classList].filter((name) => name.startsWith('wp-'));
   els.messages.replaceChildren();
   els.messages.className = 'messages';
   wallpaperClass.forEach((name) => els.messages.classList.add(name));
+  const opening = Boolean(options.opening);
+  if (opening) els.messages.classList.add('opening');
   if (!state.messages.length) {
     const empty = document.createElement('div');
     empty.className = 'empty-chat';
@@ -532,16 +607,30 @@ function renderMessages(scroll) {
     older.appendChild(btn);
     els.messages.appendChild(older);
   }
-  state.messages.forEach((message) => {
+  let previousCreatedAt = null;
+  const visibleStart = Math.max(0, state.messages.length - 18);
+  const alreadySeeded = state.renderedIds.size > 0;
+  state.messages.forEach((message, index) => {
+    if (!sameCalendarDay(previousCreatedAt, message.createdAt)) {
+      const chip = document.createElement('div');
+      chip.className = 'day-chip';
+      chip.textContent = formatDayLabel(message.createdAt);
+      els.messages.appendChild(chip);
+    }
+    previousCreatedAt = message.createdAt;
     const bubble = document.createElement('article');
     const mine = message.senderId === state.me.id;
     bubble.className = `bubble ${mine ? 'out' : 'in'}`;
-    if (state.renderedIds.size && !state.renderedIds.has(String(message.id))) bubble.classList.add('fresh');
+    if (!opening && alreadySeeded && !state.renderedIds.has(String(message.id))) bubble.classList.add('fresh');
+    if (opening && index >= visibleStart) {
+      bubble.style.animationDelay = `${(index - visibleStart) * 28}ms`;
+    }
     state.renderedIds.add(String(message.id));
     if (state.searchQuery && String(message.id) === String(state.searchHits[state.searchIndex]?.id)) {
       bubble.classList.add('search-hit');
     }
     bubble.dataset.id = String(message.id);
+    bubble.dataset.status = message.pending ? 'pending' : (message.status || 'sent');
     if (message.forwarded && !message.deletedForAll) {
       const forwarded = document.createElement('div');
       forwarded.className = 'forwarded';
@@ -625,14 +714,40 @@ function renderMessages(scroll) {
     if (mine && !message.deletedForAll) {
       const ticks = document.createElement('span');
       ticks.className = 'ticks';
+      const status = message.pending ? 'pending' : message.status || 'sent';
+      ticks.dataset.status = status;
       ticks.title = receiptTitle(message);
-      ticks.innerHTML = tickSvg(message.pending ? 'pending' : message.status || 'sent');
+      ticks.innerHTML = tickSvg(status);
+      if (status === 'seen' || status === 'delivered') ticks.classList.add('tick-pop');
       foot.appendChild(ticks);
     }
     bubble.appendChild(foot);
-    bubble.addEventListener('click', (event) => {
+    bubble.addEventListener('mousedown', (event) => {
+      if (event.detail > 1) event.preventDefault();
+    });
+    bubble.addEventListener('dblclick', (event) => {
+      if (message.deletedForAll) return;
       if (event.target.closest('button, input, img, a, .single-view-card, .audio-player')) return;
-      openMessageMenu(event, message);
+      event.preventDefault();
+      const selection = window.getSelection?.();
+      if (selection) selection.removeAllRanges();
+      if (bubbleMenuTimer) clearTimeout(bubbleMenuTimer);
+      bubbleMenuTimer = null;
+      loveBubble(bubble, event.clientX, event.clientY);
+    });
+    bubble.addEventListener('click', (event) => {
+      if (event.detail > 1) return;
+      if (suppressBubbleClick) {
+        suppressBubbleClick = false;
+        return;
+      }
+      if (event.target.closest('button, input, img, a, .single-view-card, .audio-player')) return;
+      const point = { clientX: event.clientX, clientY: event.clientY };
+      if (bubbleMenuTimer) clearTimeout(bubbleMenuTimer);
+      bubbleMenuTimer = setTimeout(() => {
+        bubbleMenuTimer = null;
+        openMessageMenu({ clientX: point.clientX, clientY: point.clientY, target: bubble }, message);
+      }, 260);
     });
     let swipeX = null;
     bubble.addEventListener('touchstart', (event) => {
@@ -641,12 +756,61 @@ function renderMessages(scroll) {
     bubble.addEventListener('touchend', (event) => {
       if (swipeX == null || message.deletedForAll) return;
       const dx = event.changedTouches[0].clientX - swipeX;
+      const touch = event.changedTouches[0];
       swipeX = null;
-      if (dx > 56) setReply(message);
+      if (Math.abs(dx) > 18) {
+        if (bubbleMenuTimer) clearTimeout(bubbleMenuTimer);
+        bubbleMenuTimer = null;
+        if (dx > 56) setReply(message);
+        return;
+      }
+      const now = Date.now();
+      const same = lastTap.id === String(message.id) && now - lastTap.at < 320;
+      lastTap = { id: String(message.id), at: now };
+      if (same) {
+        if (bubbleMenuTimer) clearTimeout(bubbleMenuTimer);
+        bubbleMenuTimer = null;
+        suppressBubbleClick = true;
+        loveBubble(bubble, touch.clientX, touch.clientY);
+      }
     }, { passive: true });
     els.messages.appendChild(bubble);
   });
   if (scroll) stickMessagesToLatest();
+  syncScrollFab();
+  if (opening) {
+    const remaining = Math.max(120, (state.openingChatUntil || Date.now()) - Date.now());
+    setTimeout(() => {
+      if (chatStillOpening()) return;
+      els.messages.classList.remove('opening');
+      els.messages.querySelectorAll('.bubble').forEach((node) => {
+        node.style.animationDelay = '';
+      });
+      softUpdateTicks();
+    }, remaining);
+  }
+}
+
+function loveBubble(bubble, x, y) {
+  bubble.classList.remove('loved');
+  void bubble.offsetWidth;
+  bubble.classList.add('loved');
+  burstHeartsAt(x, y, 12);
+  const ring = document.createElement('span');
+  ring.className = 'react-ring';
+  ring.style.left = `${x}px`;
+  ring.style.top = `${y}px`;
+  document.body.appendChild(ring);
+  setTimeout(() => ring.remove(), 560);
+}
+
+function syncScrollFab() {
+  const fab = els.scrollFab;
+  const box = els.messages;
+  if (!fab || !box) return;
+  const distance = box.scrollHeight - box.scrollTop - box.clientHeight;
+  const show = distance > 140 && state.messages.length > 0;
+  fab.classList.toggle('hidden', !show);
 }
 
 function stickMessagesToLatest() {
@@ -2256,6 +2420,11 @@ document.addEventListener('paste', (event) => {
 
 els.messages.addEventListener('scroll', () => {
   if (els.messages.scrollTop < 80) loadOlderMessages();
+  syncScrollFab();
+});
+els.scrollFab?.addEventListener('click', () => {
+  els.messages.scrollTo({ top: els.messages.scrollHeight, behavior: 'smooth' });
+  setTimeout(syncScrollFab, 320);
 });
 function keepLatestVisible() {
   requestAnimationFrame(() => {

@@ -19,6 +19,7 @@ async function boot() {
   try {
     const me = await ensureAppOpen();
     if (!me) return;
+    document.body.classList.add('app-awakened');
     if (me.user.role !== 'admin') {
       location.replace('/app');
       return;
