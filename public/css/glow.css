@@ -1,0 +1,506 @@
+/* Luz, degradê e movimento de entrada, saída e bloqueio. */
+
+body {
+  background:
+    radial-gradient(900px 420px at 8% -8%, rgba(72, 255, 190, 0.22), transparent 58%),
+    radial-gradient(700px 380px at 100% 0%, rgba(70, 150, 255, 0.16), transparent 52%),
+    linear-gradient(160deg, #0a1c22, #07151c 55%, #061218);
+}
+
+.sidebar,
+.chat-pane,
+#active-chat {
+  background:
+    radial-gradient(420px 240px at 0% -10%, rgba(72, 255, 190, 0.18), transparent 62%),
+    radial-gradient(280px 180px at 100% 100%, rgba(70, 150, 255, 0.08), transparent 60%),
+    linear-gradient(180deg, #14343a 0%, #0d2228 48%, #0b1c22 100%);
+}
+
+.chat-list {
+  background:
+    radial-gradient(280px 160px at 20% 0%, rgba(90, 255, 196, 0.08), transparent 70%);
+}
+
+.topbar .icon-btn,
+.topbar .lock-btn,
+.mobile-back {
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.16), rgba(255, 255, 255, 0.06));
+  box-shadow:
+    inset 0 1px 0 rgba(230, 255, 246, 0.22),
+    0 0 14px rgba(70, 230, 170, 0.12);
+}
+
+.topbar .icon-btn:hover,
+.topbar .lock-btn:hover,
+.mobile-back:hover {
+  background: linear-gradient(180deg, rgba(170, 255, 220, 0.28), rgba(70, 210, 160, 0.14));
+  box-shadow:
+    inset 0 1px 0 rgba(240, 255, 250, 0.3),
+    0 0 18px rgba(90, 255, 196, 0.28);
+}
+
+.search,
+.chat-search {
+  box-shadow:
+    inset 0 1px 0 rgba(220, 255, 240, 0.08),
+    0 0 18px rgba(46, 210, 150, 0.08);
+  border-color: rgba(140, 255, 210, 0.16);
+}
+
+.send-btn {
+  box-shadow:
+    0 0 0 1px rgba(180, 255, 220, 0.28),
+    0 0 18px rgba(46, 210, 150, 0.35);
+}
+
+.composer .icon-btn:hover {
+  box-shadow: 0 0 14px rgba(90, 255, 196, 0.22);
+}
+
+.sidebar .topbar,
+#active-chat .topbar {
+  background:
+    linear-gradient(115deg, rgba(120, 255, 206, 0.22), transparent 38%),
+    linear-gradient(180deg, #18715c, #0d463c 70%, #0b3832);
+  box-shadow:
+    inset 0 1px 0 rgba(210, 255, 236, 0.22),
+    0 10px 28px rgba(0, 0, 0, 0.22),
+    0 0 28px rgba(46, 210, 150, 0.12);
+}
+
+.folder-bar button {
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.05), rgba(255, 255, 255, 0.02));
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06);
+}
+
+.folder-bar button.on {
+  background: linear-gradient(180deg, rgba(90, 255, 196, 0.28), rgba(31, 191, 133, 0.16));
+  border-color: rgba(140, 255, 210, 0.35);
+  box-shadow: 0 0 16px rgba(46, 210, 150, 0.22);
+  color: #eafff6;
+}
+
+.chat-item {
+  transition: background 0.18s ease, box-shadow 0.18s ease;
+}
+
+.chat-item:hover,
+.chat-item.active {
+  background:
+    linear-gradient(90deg, rgba(72, 255, 190, 0.12), transparent 70%),
+    rgba(255, 255, 255, 0.03);
+  box-shadow: inset 3px 0 0 #5dffc0;
+}
+
+.menu,
+.mute-menu,
+.action-menu {
+  overflow: hidden;
+  background:
+    radial-gradient(140% 90% at 0% 0%, rgba(110, 255, 200, 0.28), transparent 46%),
+    radial-gradient(100% 80% at 100% 100%, rgba(90, 170, 255, 0.16), transparent 50%),
+    linear-gradient(165deg, #1a4540 0%, #10282c 55%, #122430 100%);
+  border: 1px solid rgba(150, 255, 214, 0.34);
+  box-shadow:
+    inset 0 1px 0 rgba(230, 255, 246, 0.18),
+    0 18px 48px rgba(0, 0, 0, 0.46),
+    0 0 32px rgba(46, 210, 150, 0.28);
+}
+
+.menu::before,
+.mute-menu::before,
+.action-menu::before {
+  content: "";
+  position: absolute;
+  inset: 0 0 auto;
+  height: 42%;
+  pointer-events: none;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.12), transparent);
+}
+
+.menu::after,
+.mute-menu::after,
+.action-menu::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: linear-gradient(105deg, transparent 32%, rgba(190, 255, 226, 0.22) 50%, transparent 68%);
+  transform: translateX(-120%);
+  animation: glow-sweep 0.85s 0.05s ease both;
+}
+
+.menu-kicker {
+  position: relative;
+  color: #b7ffe0;
+  text-shadow: 0 0 12px rgba(90, 255, 196, 0.35);
+}
+
+.menu,
+.mute-menu,
+.action-menu { position: fixed; }
+
+.menu button,
+.mute-menu button,
+.action-menu button {
+  position: relative;
+  animation: glow-item-in 0.28s cubic-bezier(0.2, 0.85, 0.2, 1) both;
+}
+
+.menu button:nth-child(1),
+.mute-menu button:nth-child(1),
+.action-menu button:nth-child(1) { animation-delay: 0.02s; }
+.menu button:nth-child(2),
+.mute-menu button:nth-child(2),
+.action-menu button:nth-child(2) { animation-delay: 0.05s; }
+.menu button:nth-child(3),
+.mute-menu button:nth-child(3),
+.action-menu button:nth-child(3) { animation-delay: 0.08s; }
+.menu button:nth-child(4),
+.mute-menu button:nth-child(4),
+.action-menu button:nth-child(4) { animation-delay: 0.11s; }
+.menu button:nth-child(5),
+.action-menu button:nth-child(5) { animation-delay: 0.14s; }
+.menu button:nth-child(6) { animation-delay: 0.17s; }
+.menu button:nth-child(7) { animation-delay: 0.2s; }
+.menu button:nth-child(8) { animation-delay: 0.23s; }
+.menu button:nth-child(9) { animation-delay: 0.26s; }
+
+.menu button svg,
+.mute-menu button svg,
+.action-menu button svg {
+  color: #8dffd0;
+  filter: drop-shadow(0 0 7px rgba(90, 255, 196, 0.7));
+}
+
+.menu button:hover,
+.mute-menu button:hover,
+.action-menu button:hover {
+  background: linear-gradient(90deg, rgba(110, 255, 200, 0.2), rgba(110, 255, 200, 0.06));
+  box-shadow: inset 0 0 0 1px rgba(150, 255, 214, 0.16);
+}
+
+.menu button.danger,
+.action-menu button.danger { color: #ffb0b0; }
+
+.menu button.danger svg,
+.action-menu button.danger svg {
+  color: #ff8d8d;
+  filter: drop-shadow(0 0 7px rgba(255, 110, 110, 0.55));
+}
+
+.menu.is-leaving,
+.mute-menu.is-leaving,
+.action-menu.is-leaving {
+  animation: glow-menu-out 0.18s ease both;
+  pointer-events: none;
+}
+
+.sheet {
+  background:
+    radial-gradient(120% 70% at 10% 0%, rgba(90, 255, 196, 0.16), transparent 42%),
+    linear-gradient(180deg, #143832, #0e2429 42%);
+  box-shadow:
+    inset 0 1px 0 rgba(220, 255, 240, 0.12),
+    0 -8px 40px rgba(0, 0, 0, 0.28),
+    0 0 36px rgba(46, 210, 150, 0.12);
+}
+
+.composer {
+  background:
+    linear-gradient(180deg, rgba(90, 255, 196, 0.08), transparent 55%),
+    color-mix(in srgb, var(--panel-solid) 88%, #12352f);
+  box-shadow:
+    inset 0 1px 0 rgba(210, 255, 236, 0.1),
+    0 12px 30px rgba(0, 0, 0, 0.22),
+    0 0 24px rgba(46, 210, 150, 0.08);
+}
+
+body.lua-enter .app-shell {
+  animation: glow-app-in 0.55s cubic-bezier(0.2, 0.85, 0.2, 1) both;
+}
+
+body.lua-enter .sidebar .topbar,
+body.lua-enter .search,
+body.lua-enter .folder-bar {
+  animation: glow-rise 0.48s cubic-bezier(0.2, 0.85, 0.2, 1) both;
+}
+
+body.lua-enter .search { animation-delay: 0.06s; }
+body.lua-enter .folder-bar { animation-delay: 0.1s; }
+
+.app-shell.chat-leaving .chat-pane,
+#active-chat.chat-leave {
+  animation: glow-chat-out 0.28s cubic-bezier(0.4, 0, 0.2, 1) both;
+}
+
+.app-shell.chat-leaving .sidebar {
+  animation: glow-list-in 0.28s cubic-bezier(0.2, 0.85, 0.2, 1) both;
+}
+
+.lua-lock {
+  position: fixed;
+  inset: 0;
+  z-index: 130;
+  display: grid;
+  place-items: center;
+  background:
+    radial-gradient(circle at 50% 42%, rgba(90, 255, 196, 0.2), transparent 34%),
+    rgba(3, 10, 14, 0.72);
+  animation: glow-lock-in 0.28s ease both;
+}
+
+.lua-lock.is-leaving { animation: glow-lock-out 0.24s ease both; }
+
+.lua-lock-glow {
+  position: absolute;
+  width: 220px;
+  height: 220px;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(140, 255, 210, 0.45), transparent 68%);
+  filter: blur(8px);
+  animation: glow-lock-pulse 0.7s ease both;
+}
+
+.lua-lock-mark {
+  width: 78px;
+  height: 78px;
+  border-radius: 24px;
+  display: grid;
+  place-items: center;
+  background: linear-gradient(180deg, #1d6b58, #0e3a34);
+  border: 1px solid rgba(170, 255, 220, 0.4);
+  box-shadow: 0 0 28px rgba(70, 230, 170, 0.35);
+  animation: glow-lock-pop 0.55s cubic-bezier(0.2, 1.1, 0.3, 1) both;
+}
+
+.lua-lock-mark i {
+  width: 28px;
+  height: 22px;
+  border: 2px solid #d8fff0;
+  border-radius: 6px;
+  position: relative;
+  box-shadow: 0 0 12px rgba(180, 255, 220, 0.45);
+}
+
+.lua-lock-mark i::before {
+  content: "";
+  position: absolute;
+  left: 6px;
+  top: -14px;
+  width: 12px;
+  height: 14px;
+  border: 2px solid #d8fff0;
+  border-bottom: 0;
+  border-radius: 10px 10px 0 0;
+  transform-origin: 2px 14px;
+  animation: glow-shackle 0.45s 0.12s cubic-bezier(0.2, 0.9, 0.2, 1) both;
+}
+
+.auth-page {
+  background:
+    radial-gradient(700px 360px at 12% 0%, rgba(90, 255, 196, 0.22), transparent 55%),
+    radial-gradient(520px 280px at 100% 10%, rgba(80, 160, 255, 0.16), transparent 50%),
+    linear-gradient(160deg, #0a1c22, #06141a);
+}
+
+.lua-unlock {
+  position: fixed;
+  inset: 0;
+  z-index: 120;
+  pointer-events: none;
+  background: radial-gradient(circle at 50% 40%, rgba(140, 255, 210, 0.28), transparent 42%);
+  animation: glow-unlock 0.7s ease both;
+}
+
+.auth-page .auth-card {
+  background:
+    radial-gradient(120% 80% at 0% 0%, rgba(90, 255, 196, 0.16), transparent 46%),
+    linear-gradient(180deg, rgba(18, 48, 46, 0.96), rgba(10, 28, 32, 0.96));
+  box-shadow:
+    inset 0 1px 0 rgba(220, 255, 240, 0.12),
+    0 24px 60px rgba(0, 0, 0, 0.35),
+    0 0 40px rgba(46, 210, 150, 0.12);
+  animation: glow-rise 0.55s cubic-bezier(0.2, 0.85, 0.2, 1) both;
+}
+
+.gate-card {
+  box-shadow:
+    inset 0 1px 0 rgba(220, 255, 240, 0.12),
+    0 24px 60px rgba(0, 0, 0, 0.4),
+    0 0 36px rgba(46, 210, 150, 0.16);
+}
+
+[data-theme="light"] body,
+[data-theme="light"] body.auth-page {
+  background:
+    radial-gradient(800px 380px at 8% -8%, rgba(15, 143, 100, 0.16), transparent 55%),
+    linear-gradient(160deg, #eef5f1, #e4eee8);
+}
+
+[data-theme="light"] .sidebar,
+[data-theme="light"] .chat-pane,
+[data-theme="light"] #active-chat {
+  background:
+    radial-gradient(420px 240px at 0% -10%, rgba(15, 143, 100, 0.14), transparent 62%),
+    linear-gradient(180deg, #f7fbf9, #eef5f2);
+}
+
+[data-theme="light"] .sidebar .topbar,
+[data-theme="light"] #active-chat .topbar {
+  background:
+    linear-gradient(115deg, rgba(220, 255, 240, 0.28), transparent 40%),
+    linear-gradient(180deg, #1a9a6c, #0f7a58 72%, #0c684c);
+}
+
+[data-theme="light"] .menu::after,
+[data-theme="light"] .mute-menu::after,
+[data-theme="light"] .action-menu::after {
+  background: linear-gradient(105deg, transparent 32%, rgba(15, 143, 100, 0.12) 50%, transparent 68%);
+}
+
+[data-theme="light"] .menu-kicker { color: #0c7351; text-shadow: none; }
+
+[data-theme="light"] .menu,
+[data-theme="light"] .mute-menu,
+[data-theme="light"] .action-menu,
+[data-theme="light"] .sheet {
+  background:
+    radial-gradient(140% 90% at 0% 0%, rgba(15, 143, 100, 0.14), transparent 48%),
+    linear-gradient(180deg, #ffffff, #f3faf7);
+  border-color: rgba(15, 143, 100, 0.22);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.8),
+    0 16px 40px rgba(20, 48, 42, 0.12),
+    0 0 24px rgba(15, 143, 100, 0.1);
+}
+
+[data-theme="light"] .menu button svg,
+[data-theme="light"] .mute-menu button svg,
+[data-theme="light"] .action-menu button svg {
+  color: #0c7351;
+  filter: none;
+}
+
+@keyframes glow-item-in {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: none; }
+}
+
+@keyframes glow-menu-out {
+  to { opacity: 0; transform: translateY(6px) scale(0.98); }
+}
+
+@keyframes glow-app-in {
+  from { opacity: 0; transform: translateY(12px) scale(0.985); }
+  to { opacity: 1; transform: none; }
+}
+
+@keyframes glow-rise {
+  from { opacity: 0; transform: translateY(10px); }
+  to { opacity: 1; transform: none; }
+}
+
+@keyframes glow-chat-in {
+  from { opacity: 0; transform: translateX(36px); }
+  to { opacity: 1; transform: none; }
+}
+
+@keyframes glow-chat-out {
+  to { opacity: 0; transform: translateX(28px); }
+}
+
+@keyframes glow-sweep {
+  to { transform: translateX(120%); }
+}
+
+@keyframes glow-unlock {
+  from { opacity: 0; }
+  35% { opacity: 1; }
+  to { opacity: 0; }
+}
+
+@keyframes glow-list-in {
+  from { opacity: 0.4; transform: translateX(-18px); }
+  to { opacity: 1; transform: none; }
+}
+
+@keyframes glow-lock-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes glow-lock-out {
+  to { opacity: 0; }
+}
+
+@keyframes glow-lock-pulse {
+  0% { transform: scale(0.6); opacity: 0; }
+  60% { opacity: 1; }
+  100% { transform: scale(1.15); opacity: 0.7; }
+}
+
+@keyframes glow-lock-pop {
+  from { opacity: 0; transform: scale(0.7); }
+  to { opacity: 1; transform: none; }
+}
+
+@keyframes glow-shackle {
+  from { transform: rotate(-28deg); }
+  to { transform: rotate(0deg); }
+}
+
+@media (max-width: 480px) {
+  #active-chat.chat-enter {
+    animation: glow-chat-in 0.4s cubic-bezier(0.2, 0.85, 0.2, 1) both;
+  }
+
+  .app-shell.chat-leaving {
+    position: relative;
+  }
+
+  .app-shell.chat-leaving .sidebar {
+    display: flex !important;
+    position: absolute;
+    inset: 0;
+    z-index: 1;
+  }
+
+  .app-shell.chat-leaving .chat-pane {
+    position: relative;
+    z-index: 2;
+  }
+}
+
+@media (min-width: 481px) {
+  .app-shell.chat-leaving .chat-pane,
+  #active-chat.chat-leave,
+  .app-shell.chat-leaving .sidebar {
+    animation: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .menu button,
+  .mute-menu button,
+  .action-menu button,
+  body.lua-enter .app-shell,
+  body.lua-enter .sidebar .topbar,
+  body.lua-enter .search,
+  body.lua-enter .folder-bar,
+  .app-shell.chat-leaving .chat-pane,
+  #active-chat.chat-leave,
+  .app-shell.chat-leaving .sidebar,
+  #active-chat.chat-enter,
+  .lua-lock,
+  .lua-lock-glow,
+  .lua-lock-mark,
+  .lua-lock-mark i::before,
+  .lua-unlock,
+  .menu::after,
+  .mute-menu::after,
+  .action-menu::after,
+  .auth-page .auth-card {
+    animation: none !important;
+  }
+}

@@ -13,6 +13,7 @@ import { noteMessageMoment, burstHeartsAt } from './moments.js';
 import { playBubbleMotion, flySendPlane, pulseNode, popTicks } from './motion.js';
 import { EMOJI_PACK, EMOJI_CREDIT, lookupEmoji, emojiSrc } from './emoji-pack.js';
 import { createCalls } from './calls.js';
+import { dismissLayer, dismissLayers, playAppEnter, playChatLeave, playLockVeil, playUnlockBloom } from './glow.js';
 
 const state = {
   me: null,
@@ -134,6 +135,7 @@ async function boot() {
     applyTheme(me.settings.theme);
     applyBubbleDensity(me.settings.bubbleDensity);
     renderMe();
+    playAppEnter();
     await refreshChats();
     connect();
     await ensureNotificationPermission();
@@ -1130,13 +1132,13 @@ function placeMenu(menu, x, y) {
 }
 
 function openMessageMenu(event, message) {
-  document.querySelectorAll('.menu').forEach((node) => node.remove());
+  dismissLayers('.menu');
   const menu = document.createElement('div');
   menu.className = 'menu';
   menu.setAttribute('role', 'menu');
   const add = (label, icon, fn, danger) => {
     menu.appendChild(menuButton(label, icon, () => {
-      menu.remove();
+      dismissLayer(menu);
       fn();
     }, danger));
   };
@@ -1177,7 +1179,7 @@ function openMessageMenu(event, message) {
   placeMenu(menu, event.clientX, event.clientY);
   const closer = (ev) => {
     if (!menu.contains(ev.target)) {
-      menu.remove();
+      dismissLayer(menu);
       document.removeEventListener('click', closer);
     }
   };
@@ -2491,6 +2493,7 @@ document.getElementById('btn-group').addEventListener('click', () => openGroupCr
 document.getElementById('btn-profile').addEventListener('click', () => openProfile().catch((err) => toast(err.message, 'error')));
 
 async function lockFromButton() {
+  await playLockVeil();
   if (state.socket) {
     state.socket.disconnect();
     state.socket = null;
@@ -2506,6 +2509,8 @@ async function lockFromButton() {
     connect();
     await refreshChats();
     if (state.activeId) await openChat(state.activeId);
+    playAppEnter();
+    playUnlockBloom();
   } catch (err) {
     toast(err.message, 'error');
   }
@@ -2518,9 +2523,10 @@ document.getElementById('btn-lock-chat').addEventListener('click', () => {
   lockFromButton();
 });
 document.getElementById('btn-members').addEventListener('click', openMembers);
-document.getElementById('btn-back').addEventListener('click', () => {
+document.getElementById('btn-back').addEventListener('click', async () => {
   if (state.editing) cancelEdit();
   if (state.activeId) saveDraft(state.activeId, els.text.value);
+  await playChatLeave(els.shell, els.active);
   els.shell.classList.remove('chat-open');
   renderChatList();
 });
@@ -2593,7 +2599,7 @@ chatPane.addEventListener('drop', (event) => {
   acceptDroppedImage(file);
 });
 function closeMuteMenu() {
-  document.querySelectorAll('.mute-menu').forEach((node) => node.remove());
+  dismissLayers('.mute-menu');
 }
 
 async function setMuteDuration(duration) {
@@ -2669,7 +2675,7 @@ document.getElementById('btn-mute').addEventListener('click', (event) => {
 });
 
 function closeActionMenu() {
-  document.querySelectorAll('.action-menu').forEach((node) => node.remove());
+  dismissLayers('.action-menu');
 }
 
 document.getElementById('btn-chat-tools').addEventListener('click', (event) => {
