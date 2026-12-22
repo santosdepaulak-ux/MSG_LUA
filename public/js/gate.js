@@ -1,5 +1,6 @@
 import { api, setToken, toast } from './api.js';
 import { showDecoy } from './decoy.js';
+import { playUnlockReveal, styleGateShell } from './reveal.js';
 
 function rememberSession(me) {
   if (me && me.token) setToken(me.token);
@@ -18,6 +19,7 @@ function shell(title, hint) {
   card.append(heading, text);
   wrap.appendChild(card);
   document.body.appendChild(wrap);
+  styleGateShell(wrap, card);
   return { wrap, card };
 }
 
@@ -93,6 +95,7 @@ async function askAccessKey() {
     try {
       await api('/api/auth/key', { method: 'POST', json: { key } });
       setDecoy(false);
+      await playUnlockReveal();
       return;
     } catch (err) {
       if (err.status !== 401) throw err;

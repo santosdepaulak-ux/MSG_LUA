@@ -1,11 +1,18 @@
 import { api, toast } from './api.js';
 
-const LOVE_WORDS = /(^|[^\p{L}])(amor|amo|amei|amamos|love|apaixon\p{L}*|coração|coracao)(?=$|[^\p{L}])/iu;
+const LOVE_WORDS = /(^|[^\p{L}])(amor|amo|amei|amamos|te amo|te quero|love|apaixon\p{L}*|coração|coracao)(?=$|[^\p{L}])/iu;
 const LOVE_MARKS = /[\u2764\u2665\u{1F495}\u{1F496}\u{1F497}\u{1F498}\u{1F499}\u{1F49A}\u{1F49B}\u{1F49C}\u{1F49D}\u{1F49E}\u{1F49F}\u{1F60D}\u{1F970}\u{1F618}\u{1F48F}\u{1F491}]/u;
 const SPOTIFY = /spotify/i;
 const MORNING = /(^|[^\p{L}])(bom dia|bomdia)(?=$|[^\p{L}])/iu;
+const AFTERNOON = /(^|[^\p{L}])(boa tarde)(?=$|[^\p{L}])/iu;
 const NIGHT = /(^|[^\p{L}])(boa noite)(?=$|[^\p{L}])/iu;
 const PARTY = /(^|[^\p{L}])(parab[eé]ns|feliz anivers[aá]rio)(?=$|[^\p{L}])/iu;
+const THANKS = /(^|[^\p{L}])(obrigad[oa]|valeu|thanks|thank you)(?=$|[^\p{L}])/iu;
+const MISS = /(^|[^\p{L}])(saudade|sinto sua falta|miss you)(?=$|[^\p{L}])/iu;
+const LAUGH = /(^|[^\p{L}])(kk+|haha+|rsrs+|lol|kkkk+)(?=$|[^\p{L}])/iu;
+const FIRE = /(^|[^\p{L}])(urgente|socorro|fogo|inc[eê]ndio)(?=$|[^\p{L}])|[\u{1F525}]/iu;
+const RAIN = /(^|[^\p{L}])(chuva|chovendo)(?=$|[^\p{L}])|[\u{1F327}\u2614]/iu;
+const STARS = /(^|[^\p{L}])(estrelas?|sonho|sonhos)(?=$|[^\p{L}])|[\u2B50\u{1F31F}]/iu;
 
 let canvas;
 let hearts = [];
@@ -108,7 +115,7 @@ function drawBit(ctx, bit, now) {
     ctx.beginPath();
     ctx.arc(0, 0, 12, 0, Math.PI * 2);
     ctx.fill();
-  } else {
+  } else if (bit.kind === 'moon') {
     const x = bit.x;
     const y = bit.y - ease * 28;
     ctx.translate(x, y);
@@ -117,6 +124,64 @@ function drawBit(ctx, bit, now) {
     ctx.arc(0, 0, 16, 0.55, Math.PI * 1.72);
     ctx.arc(8, -2, 13, Math.PI * 1.55, 0.7, true);
     ctx.closePath();
+    ctx.fill();
+  } else if (bit.kind === 'spark') {
+    ctx.translate(bit.x + Math.sin(t * 6) * 10, bit.y - ease * bit.rise);
+    ctx.rotate(t * 3 + bit.spin);
+    ctx.fillStyle = bit.color;
+    ctx.beginPath();
+    for (let i = 0; i < 4; i += 1) {
+      const angle = (Math.PI / 2) * i;
+      ctx.lineTo(Math.cos(angle) * bit.size, Math.sin(angle) * bit.size);
+      ctx.lineTo(Math.cos(angle + 0.4) * bit.size * 0.35, Math.sin(angle + 0.4) * bit.size * 0.35);
+    }
+    ctx.closePath();
+    ctx.fill();
+  } else if (bit.kind === 'drop') {
+    ctx.translate(bit.x + Math.sin(t * 3 + bit.spin) * 6, bit.y + ease * bit.fall);
+    ctx.fillStyle = bit.color;
+    ctx.beginPath();
+    ctx.moveTo(0, -bit.size);
+    ctx.quadraticCurveTo(bit.size * 0.7, -bit.size * 0.2, 0, bit.size);
+    ctx.quadraticCurveTo(-bit.size * 0.7, -bit.size * 0.2, 0, -bit.size);
+    ctx.fill();
+  } else if (bit.kind === 'laugh') {
+    ctx.translate(bit.x + Math.sin(t * 5) * 12, bit.y - ease * bit.rise);
+    ctx.font = `${bit.size}px system-ui, sans-serif`;
+    ctx.fillText(bit.glyph, 0, 0);
+  } else if (bit.kind === 'ember') {
+    ctx.translate(bit.x + Math.sin(t * 7 + bit.spin) * 14, bit.y - ease * bit.rise);
+    const glow = ctx.createRadialGradient(0, 0, 0, 0, 0, bit.size);
+    glow.addColorStop(0, '#ffe08a');
+    glow.addColorStop(0.45, bit.color);
+    glow.addColorStop(1, 'rgba(255,80,0,0)');
+    ctx.fillStyle = glow;
+    ctx.beginPath();
+    ctx.arc(0, 0, bit.size, 0, Math.PI * 2);
+    ctx.fill();
+  } else if (bit.kind === 'star') {
+    ctx.translate(bit.x, bit.y - ease * bit.rise);
+    ctx.rotate(t * 2 + bit.spin);
+    ctx.fillStyle = bit.color;
+    ctx.beginPath();
+    for (let i = 0; i < 5; i += 1) {
+      const outer = (Math.PI * 2 * i) / 5 - Math.PI / 2;
+      const inner = outer + Math.PI / 5;
+      ctx.lineTo(Math.cos(outer) * bit.size, Math.sin(outer) * bit.size);
+      ctx.lineTo(Math.cos(inner) * bit.size * 0.42, Math.sin(inner) * bit.size * 0.42);
+    }
+    ctx.closePath();
+    ctx.fill();
+  } else if (bit.kind === 'glow') {
+    ctx.translate(bit.x, bit.y);
+    const radius = bit.size * (0.7 + ease * 0.8);
+    const glow = ctx.createRadialGradient(0, 0, 0, 0, 0, radius);
+    glow.addColorStop(0, bit.color);
+    glow.addColorStop(1, 'rgba(255, 180, 80, 0)');
+    ctx.globalAlpha *= 0.55 * (1 - t);
+    ctx.fillStyle = glow;
+    ctx.beginPath();
+    ctx.arc(0, 0, radius, 0, Math.PI * 2);
     ctx.fill();
   }
   ctx.restore();
@@ -139,6 +204,14 @@ function burstMoon() {
   startBits([{ kind: 'moon', born: now, life: 1500, x: window.innerWidth * 0.72, y: window.innerHeight * 0.24 }]);
 }
 
+function burstAfternoon() {
+  const now = performance.now();
+  startBits([
+    { kind: 'glow', born: now, life: 1600, x: window.innerWidth * 0.55, y: window.innerHeight * 0.22, size: 90, color: 'rgba(255, 186, 90, 0.55)' },
+    { kind: 'sun', born: now + 80, life: 1300, x: window.innerWidth * 0.55, y: window.innerHeight * 0.24 },
+  ]);
+}
+
 function burstConfetti() {
   const now = performance.now();
   const colors = ['#1fbf85', '#ffe08a', '#ff8aa8', '#8ecbff', '#fff4c8'];
@@ -159,17 +232,119 @@ function burstConfetti() {
   startBits(next);
 }
 
-export function burstHearts() {
+function burstSparkles() {
+  const now = performance.now();
+  const colors = ['#ffe08a', '#8ecbff', '#fff4c8', '#a8f0c8', '#ffd0dc'];
+  const next = [];
+  for (let i = 0; i < 22; i += 1) {
+    next.push({
+      kind: 'spark',
+      born: now + i * 20,
+      life: 1000 + Math.random() * 500,
+      x: window.innerWidth * (0.18 + Math.random() * 0.64),
+      y: window.innerHeight * (0.45 + Math.random() * 0.35),
+      rise: 90 + Math.random() * 140,
+      size: 5 + Math.random() * 7,
+      spin: Math.random() * Math.PI,
+      color: colors[i % colors.length],
+    });
+  }
+  startBits(next);
+}
+
+function burstRain() {
+  const now = performance.now();
+  const next = [];
+  for (let i = 0; i < 36; i += 1) {
+    next.push({
+      kind: 'drop',
+      born: now + i * 18,
+      life: 1100 + Math.random() * 500,
+      x: window.innerWidth * (0.08 + Math.random() * 0.84),
+      y: window.innerHeight * (0.08 + Math.random() * 0.2),
+      fall: 220 + Math.random() * 280,
+      size: 4 + Math.random() * 5,
+      spin: Math.random() * Math.PI,
+      color: Math.random() > 0.5 ? 'rgba(140, 200, 255, 0.85)' : 'rgba(180, 220, 255, 0.7)',
+    });
+  }
+  startBits(next);
+}
+
+function burstLaugh() {
+  const now = performance.now();
+  const glyphs = ['😄', '😂', '🤭', '✨'];
+  const next = [];
+  for (let i = 0; i < 12; i += 1) {
+    next.push({
+      kind: 'laugh',
+      born: now + i * 30,
+      life: 900 + Math.random() * 400,
+      x: window.innerWidth * (0.2 + Math.random() * 0.6),
+      y: window.innerHeight * (0.55 + Math.random() * 0.25),
+      rise: 80 + Math.random() * 120,
+      size: 18 + Math.random() * 10,
+      glyph: glyphs[i % glyphs.length],
+    });
+  }
+  startBits(next);
+}
+
+function burstFire() {
+  const now = performance.now();
+  const colors = ['#ff6b3d', '#ff9a3c', '#ffe08a', '#ff4d2e'];
+  const next = [];
+  for (let i = 0; i < 24; i += 1) {
+    next.push({
+      kind: 'ember',
+      born: now + i * 16,
+      life: 900 + Math.random() * 500,
+      x: window.innerWidth * (0.3 + Math.random() * 0.4),
+      y: window.innerHeight * (0.62 + Math.random() * 0.2),
+      rise: 140 + Math.random() * 180,
+      size: 8 + Math.random() * 10,
+      spin: Math.random() * Math.PI,
+      color: colors[i % colors.length],
+    });
+  }
+  startBits(next);
+}
+
+function burstStars() {
+  const now = performance.now();
+  const colors = ['#ffe08a', '#f4e7b0', '#8ecbff', '#ffffff'];
+  const next = [];
+  for (let i = 0; i < 18; i += 1) {
+    next.push({
+      kind: 'star',
+      born: now + i * 24,
+      life: 1200 + Math.random() * 500,
+      x: window.innerWidth * (0.12 + Math.random() * 0.76),
+      y: window.innerHeight * (0.35 + Math.random() * 0.4),
+      rise: 60 + Math.random() * 100,
+      size: 5 + Math.random() * 8,
+      spin: Math.random() * Math.PI,
+      color: colors[i % colors.length],
+    });
+  }
+  startBits(next);
+}
+
+function pushHearts(count, origin) {
   if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
   ensureLayer();
   const now = performance.now();
-  const count = window.innerWidth < 520 ? 16 : 22;
+  const baseX = origin?.x ?? window.innerWidth * 0.5;
+  const baseY = origin?.y ?? window.innerHeight * 0.72;
+  const spread = origin ? 0.18 : 0.76;
   for (let i = 0; i < count; i += 1) {
     hearts.push({
       born: now + i * 18,
       life: 1100 + Math.random() * 420,
-      x: window.innerWidth * (0.12 + Math.random() * 0.76),
-      y: window.innerHeight * (0.62 + Math.random() * 0.28),
+      x: origin
+        ? baseX + (Math.random() - 0.5) * window.innerWidth * spread
+        : window.innerWidth * (0.12 + Math.random() * spread),
+      y: origin ? baseY + (Math.random() - 0.5) * 40 : window.innerHeight * (0.62 + Math.random() * 0.28),
       size: 14 + Math.random() * 22,
       rise: 180 + Math.random() * 220,
       drift: 12 + Math.random() * 28,
@@ -182,6 +357,15 @@ export function burstHearts() {
     });
   }
   if (!frame) frame = requestAnimationFrame(tick);
+}
+
+export function burstHearts() {
+  const count = window.innerWidth < 520 ? 16 : 22;
+  pushHearts(count);
+}
+
+export function burstHeartsAt(x, y, count = 10) {
+  pushHearts(count, { x, y });
 }
 
 function spotifyIcon() {
@@ -296,7 +480,14 @@ export function noteMessageMoment(message) {
   const text = String(message.content);
   if (LOVE_WORDS.test(text) || LOVE_MARKS.test(text)) burstHearts();
   if (MORNING.test(text)) burstSun();
+  if (AFTERNOON.test(text)) burstAfternoon();
   if (NIGHT.test(text)) burstMoon();
   if (PARTY.test(text)) burstConfetti();
+  if (THANKS.test(text)) burstSparkles();
+  if (MISS.test(text)) burstRain();
+  if (LAUGH.test(text)) burstLaugh();
+  if (FIRE.test(text)) burstFire();
+  if (RAIN.test(text)) burstRain();
+  if (STARS.test(text)) burstStars();
   if (SPOTIFY.test(text)) showSpotify();
 }

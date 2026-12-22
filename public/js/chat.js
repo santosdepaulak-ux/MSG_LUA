@@ -1,5 +1,6 @@
 import {
-  api, getToken, setToken, toast, mediaUrl, formatTime, renderAvatar, lastSeenLabel, restoreSession,
+  api, getToken, setToken, toast, mediaUrl, formatTime, formatDayLabel, sameCalendarDay,
+  renderAvatar, lastSeenLabel, restoreSession,
 } from './api.js';
 import { connectSocket } from './socket.js';
 import {
@@ -8,8 +9,8 @@ import {
 import { createRecorder, renderAudioPlayer } from './audio.js';
 import { ensureAppOpen, lockApp } from './gate.js';
 import { forgetAccount, rememberAccount } from './accounts.js';
-import { noteMessageMoment } from './moments.js';
-import { playBubbleMotion, staggerOpen, flySendPlane, pulseNode, popTicks } from './motion.js';
+import { noteMessageMoment, burstHeartsAt } from './moments.js';
+import { playBubbleMotion, flySendPlane, pulseNode, popTicks } from './motion.js';
 
 const state = {
   me: null,
@@ -35,7 +36,7 @@ const state = {
   hasMore: true,
   loadingOlder: false,
   wallpapers: null,
-  openingChat: false,
+  openingChatUntil: 0,
 };
 
 const DRAFT_KEY = 'lua_drafts';
@@ -87,7 +88,12 @@ const els = {
   search: document.getElementById('search'),
   text: document.getElementById('text'),
   typing: document.getElementById('typing'),
+  scrollFab: document.getElementById('scroll-fab'),
 };
+
+let lastTap = { id: null, at: 0 };
+let suppressBubbleClick = false;
+let bubbleMenuTimer = null;
 
 function applyTheme(theme) {
   document.documentElement.dataset.theme = theme === 'light' ? 'light' : 'dark';
@@ -105,6 +111,7 @@ async function boot() {
   try {
     const me = await ensureAppOpen();
     if (!me) return;
+    document.body.classList.add('app-awakened');
     if (me.user.role === 'admin') {
       location.replace('/admin');
       return;
@@ -158,11 +165,15 @@ function renderChatList() {
     els.chatList.appendChild(empty);
     return;
   }
-  items.forEach((chat) => {
+  items.forEach((chat, index) => {
     const btn = document.createElement('button');
     btn.className = `chat-item${chat.id === state.activeId ? ' active' : ''}`;
     btn.type = 'button';
     btn.dataset.chatId = String(chat.id);
+    if (index < 12) {
+      btn.classList.add('stagger-in');
+      btn.style.animationDelay = `${Math.min(index, 10) * 28}ms`;
+    }
     const avatar = document.createElement('div');
     avatar.className = 'avatar';
     renderAvatar(avatar, chat.peer || { displayName: chat.title, online: chat.type === 'group' && chat.onlineCount > 0 });
@@ -258,11 +269,9 @@ function connect() {
         receipt.seenAt = payload.seenAt;
         receipt.deliveredAt = receipt.deliveredAt || payload.seenAt;
       }
-      if (message.senderId === state.me.id) {
-        message.status = statusOf(message);
-        paintBubbleTicks(message);
-      }
+      if (message.senderId === state.me.id) message.status = statusOf(message);
     });
+    softUpdateTicks();
   });
   state.socket.on('typing', (payload) => {
     if (payload.chatId !== state.activeId) return;
@@ -277,6 +286,12 @@ function connect() {
     els.typing.append(label, dots);
   });
   state.socket.on('presence:update', (payload) => {
+    const active = activeChat();
+    const wasOfflinePeer = active
+      && active.peer
+      && active.peer.id === payload.userId
+      && !active.peer.online
+      && payload.online;
     state.chats.forEach((chat) => {
       if (chat.peer && chat.peer.id === payload.userId) {
         chat.peer.online = payload.online;
@@ -292,6 +307,14 @@ function connect() {
     });
     renderChatList();
     renderHeader();
+    if (wasOfflinePeer) {
+      const status = document.getElementById('chat-status');
+      if (status) {
+        status.classList.remove('just-online');
+        void status.offsetWidth;
+        status.classList.add('just-online');
+      }
+    }
   });
   state.socket.on('single-view:opened', (payload) => {
     if (payload.chatId !== state.activeId || payload.userId !== state.me.id) return;
@@ -328,10 +351,58 @@ function updateReceipt(payload, kind) {
   if (!message) return;
   const receipt = message.receipts.find((item) => item.userId === payload.userId);
   if (receipt && kind === 'delivered') receipt.deliveredAt = payload.deliveredAt;
-  if (message.senderId === state.me.id) {
-    message.status = statusOf(message);
-    if (!paintBubbleTicks(message)) renderMessages(false);
+  if (message.senderId === state.me.id) message.status = statusOf(message);
+  softUpdateTicks();
+  const ticks = els.messages.querySelector(`[data-id="${message.id}"] .ticks`);
+  if (ticks) popTicks(ticks);
+}
+
+function softUpdateTicks() {
+  state.messages.forEach((message) => {
+    if (message.senderId !== state.me.id || message.deletedForAll) return;
+    const bubble = els.messages.querySelector(`[data-id="${message.id}"]`);
+    if (!bubble) return;
+    const ticks = bubble.querySelector('.ticks');
+    if (!ticks) return;
+    const status = message.pending ? 'pending' : message.status || 'sent';
+    if (ticks.dataset.status === status) return;
+    ticks.dataset.status = status;
+    ticks.title = receiptTitle(message);
+    ticks.innerHTML = tickSvg(status);
+    ticks.classList.add('tick-pop');
+  });
+}
+
+function motionKind(message) {
+  const mine = message.senderId === state.me.id;
+  if (message.type === 'sticker') return mine ? 'sticker-out' : 'sticker';
+  return mine ? 'out' : 'in';
+}
+
+function adoptOutgoing(tempId, realMessage) {
+  const index = state.messages.findIndex((item) => item.id === tempId || item.id === realMessage.id);
+  state.messages = state.messages.filter((item) => item.id !== tempId && item.id !== realMessage.id);
+  if (index >= 0) state.messages.splice(Math.min(index, state.messages.length), 0, realMessage);
+  else state.messages.push(realMessage);
+  state.renderedIds.delete(String(tempId));
+  state.renderedIds.add(String(realMessage.id));
+  const tempNode = tempId ? els.messages.querySelector(`[data-id="${String(tempId)}"]`) : null;
+  const realNode = els.messages.querySelector(`[data-id="${String(realMessage.id)}"]`);
+  const node = tempNode || realNode;
+  if (!node) {
+    renderMessages(true, { force: true });
+    return;
   }
+  node.dataset.id = String(realMessage.id);
+  node.dataset.status = realMessage.status || 'sent';
+  const ticks = node.querySelector('.ticks');
+  if (ticks) {
+    ticks.dataset.status = realMessage.status || 'sent';
+    ticks.title = receiptTitle(realMessage);
+    ticks.innerHTML = tickSvg(realMessage.status || 'sent');
+    popTicks(ticks);
+  }
+  if (tempNode && realNode && tempNode !== realNode) realNode.remove();
 }
 
 async function onIncoming(message) {
@@ -351,15 +422,15 @@ async function onIncoming(message) {
     } else if (state.messages.some((item) => item.id === message.id)) {
       const current = state.messages.find((item) => item.id === message.id);
       Object.assign(current, message);
-      if (!paintBubbleTicks(current)) {
-        const node = els.messages.querySelector(`[data-id="${String(message.id)}"]`);
-        if (!nodeIsAnimating(node)) renderMessages(false);
-      }
+      softUpdateTicks();
     } else {
       state.messages.push(message);
-      renderMessages(true);
+      renderMessages(true, { force: true });
       const live = els.messages.querySelector(`[data-id="${String(message.id)}"]`);
-      if (live && !mine) pulseNode(live);
+      if (live) {
+        playBubbleMotion(live, motionKind(message));
+        if (!mine) pulseNode(live);
+      }
     }
     if (!mine) markRead(message.chatId);
   }
@@ -383,7 +454,6 @@ async function openChat(chatId) {
   if (state.activeId && state.activeId !== chatId) saveDraft(state.activeId, els.text.value);
   state.activeId = chatId;
   state.renderedIds = new Set();
-  state.openingChat = true;
   state.hasMore = true;
   state.loadingOlder = false;
   clearReply();
@@ -394,21 +464,45 @@ async function openChat(chatId) {
   els.empty.classList.add('hidden');
   els.active.classList.remove('hidden');
   els.active.style.display = 'flex';
+  els.active.classList.remove('chat-enter');
+  void els.active.offsetWidth;
+  els.active.classList.add('chat-enter');
+  state.openingChatUntil = Date.now() + 950;
+  playChatOpenFlare();
   renderChatList();
   renderHeader();
   applyWallpaper();
   els.messages.innerHTML = '<div class="loading-block"><div class="spinner"></div></div>';
+  syncScrollFab();
   if (state.socket) state.socket.emit('chat:join', { chatId });
   try {
     const data = await api(`/api/messages/chat/${chatId}?limit=60`);
+    if (state.activeId !== chatId) return;
     state.messages = data.messages;
     state.hasMore = data.messages.length >= 60;
-    renderMessages(true);
-    await markRead(chatId);
-    await refreshChats();
+    renderMessages(true, { opening: true });
+    // Deixa a entrada das bolhas terminar antes de re-render por leitura/lista.
+    window.setTimeout(() => {
+      if (state.activeId !== chatId) return;
+      markRead(chatId).catch(() => {});
+      refreshChats().catch(() => {});
+    }, 720);
   } catch (err) {
     toast(err.message, 'error');
   }
+}
+
+function chatStillOpening() {
+  return Date.now() < (state.openingChatUntil || 0);
+}
+
+function playChatOpenFlare() {
+  if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  els.active.querySelectorAll('.chat-open-flare').forEach((node) => node.remove());
+  const flare = document.createElement('div');
+  flare.className = 'chat-open-flare';
+  els.active.appendChild(flare);
+  setTimeout(() => flare.remove(), 900);
 }
 
 function applyWallpaper() {
@@ -437,9 +531,8 @@ async function loadOlderMessages() {
     }
     const existing = new Set(state.messages.map((item) => item.id));
     const merged = older.filter((item) => !existing.has(item.id));
-    merged.forEach((item) => state.renderedIds.add(String(item.id)));
     state.messages = [...merged, ...state.messages];
-    renderMessages(false, { rebuild: true });
+    renderMessages(false);
     box.scrollTop = box.scrollHeight - prevHeight + prevTop;
   } catch (err) {
     toast(err.message, 'error');
@@ -537,295 +630,243 @@ function tickSvg(status) {
   return `<svg viewBox="0 0 20 12"><path d="M1.5 6.5l3 3 6-7" fill="none" stroke="${color}" stroke-width="1.6"/><path d="M7 6.5l3 3 6-7" fill="none" stroke="${color}" stroke-width="1.6"/></svg>`;
 }
 
-function bubbleSignature(message) {
-  return [
-    message.id,
-    message.content || '',
-    message.deletedForAll ? 1 : 0,
-    message.editedAt || '',
-    message.pending ? 1 : 0,
-    message.status || '',
-    message.expiresAt || '',
-    message.attachmentPath || '',
-    message.type,
-    message.linkPreview && message.linkPreview.url ? message.linkPreview.url : '',
-    message.singleView ? `${message.singleView.available ? 1 : 0}` : '',
-    message.replyTo && message.replyTo.id ? message.replyTo.id : '',
-    state.searchQuery && String(message.id) === String(state.searchHits[state.searchIndex]?.id) ? 1 : 0,
-  ].join('|');
-}
-
-function motionKind(message) {
-  const mine = message.senderId === state.me.id;
-  if (message.type === 'sticker') return mine ? 'sticker-out' : 'sticker';
-  return mine ? 'out' : 'in';
-}
-
-function createBubble(message) {
-  const chat = activeChat();
-  const bubble = document.createElement('article');
-  const mine = message.senderId === state.me.id;
-  bubble.className = `bubble ${mine ? 'out' : 'in'}`;
-  if (state.searchQuery && String(message.id) === String(state.searchHits[state.searchIndex]?.id)) {
-    bubble.classList.add('search-hit');
-  }
-  bubble.dataset.id = String(message.id);
-  bubble.dataset.sig = bubbleSignature(message);
-  if (message.forwarded && !message.deletedForAll) {
-    const forwarded = document.createElement('div');
-    forwarded.className = 'forwarded';
-    forwarded.textContent = 'Encaminhada';
-    bubble.appendChild(forwarded);
-  }
-  if (message.replyTo && !message.deletedForAll) {
-    const quote = document.createElement('div');
-    quote.className = 'quote';
-    const who = document.createElement('strong');
-    who.textContent = message.replyTo.senderName;
-    const snippet = document.createElement('span');
-    snippet.textContent = message.replyTo.preview || '';
-    quote.append(who, snippet);
-    bubble.appendChild(quote);
-  }
-  if (!mine && chat && chat.type === 'group' && message.sender) {
-    const sender = document.createElement('div');
-    sender.className = 'sender';
-    sender.textContent = message.sender.displayName;
-    bubble.appendChild(sender);
-  }
-  if (message.deletedForAll) {
-    const deleted = document.createElement('div');
-    deleted.className = 'deleted';
-    deleted.textContent = 'Mensagem apagada';
-    bubble.appendChild(deleted);
-  } else if (message.type === 'text') {
-    const text = document.createElement('div');
-    text.className = 'text';
-    fillMessageText(text, message.content || '');
-    bubble.appendChild(text);
-    const preview = renderLinkPreview(message.linkPreview);
-    if (preview) bubble.appendChild(preview);
-  } else if (message.type === 'sticker') {
-    bubble.classList.add('sticker');
-    const img = document.createElement('img');
-    img.className = 'sticker';
-    img.alt = 'Figurinha';
-    img.src = message.attachmentPath
-      ? mediaUrl(message.attachmentPath)
-      : `/assets/stickers/${message.content || 'oi'}.png`;
-    bubble.appendChild(img);
-  } else if (message.type === 'image') {
-    const img = document.createElement('img');
-    img.className = 'photo';
-    img.alt = 'Foto';
-    img.src = mediaUrl(message.attachmentPath);
-    img.addEventListener('click', () => openImage(img.src));
-    bubble.appendChild(img);
-  } else if (message.type === 'audio') {
-    bubble.appendChild(renderAudioPlayer(mediaUrl(message.attachmentPath), message.durationMs));
-  } else if (message.type === 'single_view_photo') {
-    const card = document.createElement('div');
-    card.className = 'single-view-card';
-    if (mine) card.textContent = 'Foto de visualização única enviada';
-    else if (message.singleView && message.singleView.available) {
-      card.textContent = 'Foto de visualização única — toque para abrir';
-      card.addEventListener('click', () => openSingleView(message));
-    } else card.textContent = 'Foto de visualização única já aberta';
-    bubble.appendChild(card);
-  }
-  const foot = document.createElement('div');
-  foot.className = 'foot';
-  if (message.expiresAt && !message.deletedForAll) {
-    const chip = document.createElement('span');
-    chip.className = 'expire-chip';
-    chip.textContent = `⏱ ${expireLabel(message.expiresAt)}`;
-    chip.title = 'Mensagem temporária';
-    foot.appendChild(chip);
-  }
-  const time = document.createElement('time');
-  time.textContent = formatTime(message.createdAt);
-  if (message.editedAt && !message.deletedForAll) {
-    const edited = document.createElement('span');
-    edited.className = 'edited';
-    edited.textContent = 'editada';
-    foot.appendChild(edited);
-  }
-  foot.appendChild(time);
-  if (mine && !message.deletedForAll) {
-    const ticks = document.createElement('span');
-    ticks.className = 'ticks';
-    ticks.title = receiptTitle(message);
-    ticks.innerHTML = tickSvg(message.pending ? 'pending' : message.status || 'sent');
-    foot.appendChild(ticks);
-  }
-  bubble.appendChild(foot);
-  bubble.addEventListener('click', (event) => {
-    if (event.target.closest('button, input, img, a, .single-view-card, .audio-player')) return;
-    openMessageMenu(event, message);
-  });
-  let swipeX = null;
-  bubble.addEventListener('touchstart', (event) => {
-    swipeX = event.changedTouches[0].clientX;
-  }, { passive: true });
-  bubble.addEventListener('touchend', (event) => {
-    if (swipeX == null || message.deletedForAll) return;
-    const dx = event.changedTouches[0].clientX - swipeX;
-    swipeX = null;
-    if (dx > 56) setReply(message);
-  }, { passive: true });
-  return bubble;
-}
-
-function syncOlderButton() {
-  const existing = els.messages.querySelector('.load-older');
-  if (!state.hasMore) {
-    existing?.remove();
-    return;
-  }
-  if (existing) {
-    const btn = existing.querySelector('button');
-    if (btn) {
-      btn.textContent = state.loadingOlder ? 'Carregando…' : 'Ver mensagens anteriores';
-      btn.disabled = state.loadingOlder;
-    }
-    return;
-  }
-  const older = document.createElement('div');
-  older.className = 'load-older';
-  const btn = document.createElement('button');
-  btn.type = 'button';
-  btn.textContent = state.loadingOlder ? 'Carregando…' : 'Ver mensagens anteriores';
-  btn.disabled = state.loadingOlder;
-  btn.addEventListener('click', () => loadOlderMessages());
-  older.appendChild(btn);
-  els.messages.insertBefore(older, els.messages.firstChild);
-}
-
-function paintBubbleTicks(message) {
-  const node = els.messages.querySelector(`[data-id="${String(message.id)}"]`);
-  if (!node) return false;
-  const ticks = node.querySelector('.ticks');
-  if (!ticks) return true;
-  ticks.title = receiptTitle(message);
-  ticks.innerHTML = tickSvg(message.pending ? 'pending' : message.status || 'sent');
-  popTicks(ticks);
-  node.dataset.sig = bubbleSignature(message);
-  return true;
-}
-
-function nodeIsAnimating(node) {
-  try {
-    return Boolean(node && node.getAnimations && node.getAnimations().some((anim) => anim.playState === 'running'));
-  } catch {
-    return false;
-  }
-}
-
-function adoptOutgoing(tempId, realMessage) {
-  const index = state.messages.findIndex((item) => item.id === tempId || item.id === realMessage.id);
-  state.messages = state.messages.filter((item) => item.id !== tempId && item.id !== realMessage.id);
-  if (index >= 0) state.messages.splice(Math.min(index, state.messages.length), 0, realMessage);
-  else state.messages.push(realMessage);
-  state.renderedIds.delete(String(tempId));
-  state.renderedIds.add(String(realMessage.id));
-  const tempNode = tempId ? els.messages.querySelector(`[data-id="${String(tempId)}"]`) : null;
-  const realNode = els.messages.querySelector(`[data-id="${String(realMessage.id)}"]`);
-  const node = tempNode || realNode;
-  if (!node) {
-    renderMessages(true);
-    return;
-  }
-  node.dataset.id = String(realMessage.id);
-  node.dataset.sig = bubbleSignature(realMessage);
-  const ticks = node.querySelector('.ticks');
-  if (ticks) {
-    ticks.title = receiptTitle(realMessage);
-    ticks.innerHTML = tickSvg(realMessage.status || 'sent');
-    popTicks(ticks);
-  }
-  if (tempNode && realNode && tempNode !== realNode) realNode.remove();
-}
-
 function renderMessages(scroll, options = {}) {
+  if (chatStillOpening() && !options.opening && !options.force && !scroll) {
+    softUpdateTicks();
+    syncScrollFab();
+    return;
+  }
+  const chat = activeChat();
   const wallpaperClass = [...els.messages.classList].filter((name) => name.startsWith('wp-'));
+  els.messages.replaceChildren();
   els.messages.className = 'messages';
   wallpaperClass.forEach((name) => els.messages.classList.add(name));
-
+  const opening = Boolean(options.opening);
+  if (opening) els.messages.classList.add('opening');
   if (!state.messages.length) {
-    els.messages.replaceChildren();
     const empty = document.createElement('div');
     empty.className = 'empty-chat';
     empty.innerHTML = '<strong>Comece a conversa</strong><p>Mande um oi, um áudio ou uma figurinha. A primeira mensagem já fica salva.</p>';
     els.messages.appendChild(empty);
     return;
   }
-
-  const existing = [...els.messages.querySelectorAll(':scope > .bubble')];
-  const existingIds = existing.map((node) => node.dataset.id);
-  const nextIds = state.messages.map((message) => String(message.id));
-  const canPatch = !options.rebuild
-    && existing.length > 0
-    && existingIds.length <= nextIds.length
-    && existingIds.every((id, index) => id === nextIds[index] || (String(id).startsWith('tmp-') && index === existingIds.length - 1));
-
-  const animated = [];
-
-  if (canPatch) {
-    syncOlderButton();
-    state.messages.forEach((message, index) => {
-      const id = String(message.id);
-      const current = existing[index];
-      if (current && current.dataset.id === id) {
-        if (current.dataset.sig !== bubbleSignature(message)) {
-          if (nodeIsAnimating(current)) {
-            current.dataset.sig = bubbleSignature(message);
-            paintBubbleTicks(message);
-          } else {
-            const next = createBubble(message);
-            current.replaceWith(next);
-          }
-        }
-        state.renderedIds.add(id);
+  if (state.hasMore) {
+    const older = document.createElement('div');
+    older.className = 'load-older';
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.textContent = state.loadingOlder ? 'Carregando…' : 'Ver mensagens anteriores';
+    btn.disabled = state.loadingOlder;
+    btn.addEventListener('click', () => loadOlderMessages());
+    older.appendChild(btn);
+    els.messages.appendChild(older);
+  }
+  let previousCreatedAt = null;
+  const visibleStart = Math.max(0, state.messages.length - 18);
+  const alreadySeeded = state.renderedIds.size > 0;
+  state.messages.forEach((message, index) => {
+    if (!sameCalendarDay(previousCreatedAt, message.createdAt)) {
+      const chip = document.createElement('div');
+      chip.className = 'day-chip';
+      chip.textContent = formatDayLabel(message.createdAt);
+      els.messages.appendChild(chip);
+    }
+    previousCreatedAt = message.createdAt;
+    const bubble = document.createElement('article');
+    const mine = message.senderId === state.me.id;
+    bubble.className = `bubble ${mine ? 'out' : 'in'}`;
+    const isFresh = !opening && alreadySeeded && !state.renderedIds.has(String(message.id));
+    if (isFresh) bubble.classList.add('fresh');
+    if (opening && index >= visibleStart) {
+      bubble.style.animationDelay = `${(index - visibleStart) * 28}ms`;
+    }
+    state.renderedIds.add(String(message.id));
+    if (state.searchQuery && String(message.id) === String(state.searchHits[state.searchIndex]?.id)) {
+      bubble.classList.add('search-hit');
+    }
+    bubble.dataset.id = String(message.id);
+    bubble.dataset.status = message.pending ? 'pending' : (message.status || 'sent');
+    if (message.forwarded && !message.deletedForAll) {
+      const forwarded = document.createElement('div');
+      forwarded.className = 'forwarded';
+      forwarded.textContent = 'Encaminhada';
+      bubble.appendChild(forwarded);
+    }
+    if (message.replyTo && !message.deletedForAll) {
+      const quote = document.createElement('div');
+      quote.className = 'quote';
+      const who = document.createElement('strong');
+      who.textContent = message.replyTo.senderName;
+      const snippet = document.createElement('span');
+      snippet.textContent = message.replyTo.preview || '';
+      quote.append(who, snippet);
+      bubble.appendChild(quote);
+    }
+    if (!mine && chat && chat.type === 'group' && message.sender) {
+      const sender = document.createElement('div');
+      sender.className = 'sender';
+      sender.textContent = message.sender.displayName;
+      bubble.appendChild(sender);
+    }
+    if (message.deletedForAll) {
+      const deleted = document.createElement('div');
+      deleted.className = 'deleted';
+      deleted.textContent = 'Mensagem apagada';
+      bubble.appendChild(deleted);
+    } else if (message.type === 'text') {
+      const text = document.createElement('div');
+      text.className = 'text';
+      fillMessageText(text, message.content || '');
+      bubble.appendChild(text);
+      const preview = renderLinkPreview(message.linkPreview);
+      if (preview) bubble.appendChild(preview);
+    } else if (message.type === 'sticker') {
+      bubble.classList.add('sticker');
+      const img = document.createElement('img');
+      img.className = 'sticker';
+      img.alt = 'Figurinha';
+      img.src = message.attachmentPath
+        ? mediaUrl(message.attachmentPath)
+        : `/assets/stickers/${message.content || 'oi'}.png`;
+      bubble.appendChild(img);
+    } else if (message.type === 'image') {
+      const img = document.createElement('img');
+      img.className = 'photo';
+      img.alt = 'Foto';
+      img.src = mediaUrl(message.attachmentPath);
+      img.addEventListener('click', () => openImage(img.src));
+      bubble.appendChild(img);
+    } else if (message.type === 'audio') {
+      bubble.appendChild(renderAudioPlayer(mediaUrl(message.attachmentPath), message.durationMs));
+    } else if (message.type === 'single_view_photo') {
+      const card = document.createElement('div');
+      card.className = 'single-view-card';
+      if (mine) card.textContent = 'Foto de visualização única enviada';
+      else if (message.singleView && message.singleView.available) {
+        card.textContent = 'Foto de visualização única — toque para abrir';
+        card.addEventListener('click', () => openSingleView(message));
+      } else card.textContent = 'Foto de visualização única já aberta';
+      bubble.appendChild(card);
+    }
+    const foot = document.createElement('div');
+    foot.className = 'foot';
+    if (message.expiresAt && !message.deletedForAll) {
+      const chip = document.createElement('span');
+      chip.className = 'expire-chip';
+      chip.textContent = `⏱ ${expireLabel(message.expiresAt)}`;
+      chip.title = 'Mensagem temporária';
+      foot.appendChild(chip);
+    }
+    const time = document.createElement('time');
+    time.textContent = formatTime(message.createdAt);
+    if (message.editedAt && !message.deletedForAll) {
+      const edited = document.createElement('span');
+      edited.className = 'edited';
+      edited.textContent = 'editada';
+      foot.appendChild(edited);
+    }
+    foot.appendChild(time);
+    if (mine && !message.deletedForAll) {
+      const ticks = document.createElement('span');
+      ticks.className = 'ticks';
+      const status = message.pending ? 'pending' : message.status || 'sent';
+      ticks.dataset.status = status;
+      ticks.title = receiptTitle(message);
+      ticks.innerHTML = tickSvg(status);
+      if (status === 'seen' || status === 'delivered') ticks.classList.add('tick-pop');
+      foot.appendChild(ticks);
+    }
+    bubble.appendChild(foot);
+    bubble.addEventListener('mousedown', (event) => {
+      if (event.detail > 1) event.preventDefault();
+    });
+    bubble.addEventListener('dblclick', (event) => {
+      if (message.deletedForAll) return;
+      if (event.target.closest('button, input, img, a, .single-view-card, .audio-player')) return;
+      event.preventDefault();
+      const selection = window.getSelection?.();
+      if (selection) selection.removeAllRanges();
+      if (bubbleMenuTimer) clearTimeout(bubbleMenuTimer);
+      bubbleMenuTimer = null;
+      loveBubble(bubble, event.clientX, event.clientY);
+    });
+    bubble.addEventListener('click', (event) => {
+      if (event.detail > 1) return;
+      if (suppressBubbleClick) {
+        suppressBubbleClick = false;
         return;
       }
-      if (current && String(current.dataset.id).startsWith('tmp-')) {
-        current.dataset.id = id;
-        current.dataset.sig = bubbleSignature(message);
-        paintBubbleTicks(message);
-        state.renderedIds.add(id);
+      if (event.target.closest('button, input, img, a, .single-view-card, .audio-player')) return;
+      const point = { clientX: event.clientX, clientY: event.clientY };
+      if (bubbleMenuTimer) clearTimeout(bubbleMenuTimer);
+      bubbleMenuTimer = setTimeout(() => {
+        bubbleMenuTimer = null;
+        openMessageMenu({ clientX: point.clientX, clientY: point.clientY, target: bubble }, message);
+      }, 260);
+    });
+    let swipeX = null;
+    bubble.addEventListener('touchstart', (event) => {
+      swipeX = event.changedTouches[0].clientX;
+    }, { passive: true });
+    bubble.addEventListener('touchend', (event) => {
+      if (swipeX == null || message.deletedForAll) return;
+      const dx = event.changedTouches[0].clientX - swipeX;
+      const touch = event.changedTouches[0];
+      swipeX = null;
+      if (Math.abs(dx) > 18) {
+        if (bubbleMenuTimer) clearTimeout(bubbleMenuTimer);
+        bubbleMenuTimer = null;
+        if (dx > 56) setReply(message);
         return;
       }
-      const isNew = !state.renderedIds.has(id);
-      const bubble = createBubble(message);
-      if (isNew) bubble.classList.add('fresh');
-      els.messages.appendChild(bubble);
-      state.renderedIds.add(id);
-      if (isNew) animated.push({ bubble, message });
-    });
-  } else {
-    els.messages.replaceChildren();
-    if (state.hasMore) syncOlderButton();
-    state.messages.forEach((message) => {
-      const id = String(message.id);
-      const isNew = !state.openingChat && !state.renderedIds.has(id);
-      const bubble = createBubble(message);
-      if (isNew) bubble.classList.add('fresh');
-      els.messages.appendChild(bubble);
-      state.renderedIds.add(id);
-      if (isNew) animated.push({ bubble, message });
-    });
-  }
-
-  if (state.openingChat) {
-    requestAnimationFrame(() => staggerOpen(els.messages));
-    state.openingChat = false;
-  } else {
-    animated.forEach(({ bubble, message }) => {
-      playBubbleMotion(bubble, motionKind(message));
-    });
-  }
-
+      const now = Date.now();
+      const same = lastTap.id === String(message.id) && now - lastTap.at < 320;
+      lastTap = { id: String(message.id), at: now };
+      if (same) {
+        if (bubbleMenuTimer) clearTimeout(bubbleMenuTimer);
+        bubbleMenuTimer = null;
+        suppressBubbleClick = true;
+        loveBubble(bubble, touch.clientX, touch.clientY);
+      }
+    }, { passive: true });
+    els.messages.appendChild(bubble);
+    if (isFresh) playBubbleMotion(bubble, motionKind(message));
+  });
   if (scroll) stickMessagesToLatest();
+  syncScrollFab();
+  if (opening) {
+    const remaining = Math.max(120, (state.openingChatUntil || Date.now()) - Date.now());
+    setTimeout(() => {
+      if (chatStillOpening()) return;
+      els.messages.classList.remove('opening');
+      els.messages.querySelectorAll('.bubble').forEach((node) => {
+        node.style.animationDelay = '';
+      });
+      softUpdateTicks();
+    }, remaining);
+  }
+}
+
+function loveBubble(bubble, x, y) {
+  bubble.classList.remove('loved');
+  void bubble.offsetWidth;
+  bubble.classList.add('loved');
+  burstHeartsAt(x, y, 12);
+  const ring = document.createElement('span');
+  ring.className = 'react-ring';
+  ring.style.left = `${x}px`;
+  ring.style.top = `${y}px`;
+  document.body.appendChild(ring);
+  setTimeout(() => ring.remove(), 560);
+}
+
+function syncScrollFab() {
+  const fab = els.scrollFab;
+  const box = els.messages;
+  if (!fab || !box) return;
+  const distance = box.scrollHeight - box.scrollTop - box.clientHeight;
+  const show = distance > 140 && state.messages.length > 0;
+  fab.classList.toggle('hidden', !show);
 }
 
 function stickMessagesToLatest() {
@@ -1185,10 +1226,11 @@ async function sendText() {
     deletedForAll: false,
   };
   state.messages.push(temp);
-  renderMessages(true);
+  renderMessages(true, { force: true });
   noteMessageMoment(temp);
   const sendBtn = document.querySelector('.send-btn');
   const sentBubble = els.messages.querySelector(`[data-id="${temp.id}"]`);
+  if (sentBubble) playBubbleMotion(sentBubble, 'out');
   if (sendBtn) {
     sendBtn.classList.remove('sent-pulse');
     void sendBtn.offsetWidth;
@@ -1199,7 +1241,7 @@ async function sendText() {
     if (!result || result.error) {
       state.messages = state.messages.filter((item) => item.id !== temp.id);
       toast((result && result.error) || 'Não deu para enviar. Tenta de novo?', 'error');
-      renderMessages(true, { rebuild: true });
+      renderMessages(true, { force: true });
       return;
     }
     adoptOutgoing(temp.id, result.message);
@@ -2436,6 +2478,11 @@ document.addEventListener('paste', (event) => {
 
 els.messages.addEventListener('scroll', () => {
   if (els.messages.scrollTop < 80) loadOlderMessages();
+  syncScrollFab();
+});
+els.scrollFab?.addEventListener('click', () => {
+  els.messages.scrollTo({ top: els.messages.scrollHeight, behavior: 'smooth' });
+  setTimeout(syncScrollFab, 320);
 });
 function keepLatestVisible() {
   requestAnimationFrame(() => {
@@ -2457,8 +2504,6 @@ async function sendSticker(sticker) {
     clearReply();
     if (!state.messages.some((item) => item.id === data.message.id)) state.messages.push(data.message);
     renderMessages(true);
-    const stickerNode = els.messages.querySelector(`[data-id="${String(data.message.id)}"]`);
-    if (stickerNode) playBubbleMotion(stickerNode, 'sticker-out');
     await refreshChats();
   } catch (err) {
     toast(err.message, 'error');
