@@ -15,7 +15,7 @@ import { EMOJI_PACK, EMOJI_CREDIT, lookupEmoji, emojiSrc } from './emoji-pack.js
 import { createCalls } from './calls.js';
 import { dismissLayer, dismissLayers, playAppEnter, playChatLeave, playLockVeil, playUnlockBloom } from './glow.js';
 import { playMoonHeart } from './ritual.js';
-import { showLetter, showPendingLetters, showSavedLetter } from './letters.js';
+import { showLetter, showPendingLetters, showSavedLetter, downloadLetterImage } from './letters.js';
 
 const state = {
   me: null,
@@ -611,7 +611,7 @@ async function revealPendingLetters() {
     await showPendingLetters(data.letters, async (letter) => {
       const opened = await api(`/api/letters/${letter.id}/open`, { method: 'POST', json: {} });
       return opened.letter;
-    });
+    }, (letter) => saveLetterToGallery(letter));
     playMoonHeart('Carta guardada');
     refreshMailboxCount().catch(() => {});
   } catch (err) {
@@ -777,15 +777,28 @@ async function syncLetterPeople() {
   }
   const data = await api('/api/letters/session');
   if (state.activeId !== chat.id) return;
+  if (data.step === 'style') {
+    renderLetterStyles(panel);
+    els.text.placeholder = 'Número ou nome do estilo';
+    return;
+  }
+  if (data.step === 'customize') {
+    if (panel.dataset.step === 'customize' && panel.querySelector('.letter-custom')) return;
+    renderLetterCustom(panel, data);
+    els.text.placeholder = 'Ou escreva preencher automático';
+    return;
+  }
   if (data.step !== 'recipient') {
     panel.classList.add('hidden');
     panel.replaceChildren();
-    els.text.placeholder = data.step === 'style' ? 'Número ou nome do estilo' : 'Escreva o texto da carta';
+    panel.dataset.step = data.step || '';
+    els.text.placeholder = 'Escreva o texto da carta';
     return;
   }
   els.text.placeholder = 'Ou escreva cancelar';
   const query = panel.querySelector('input')?.value || '';
   panel.classList.remove('hidden');
+  panel.dataset.step = 'recipient';
   panel.replaceChildren();
   const title = document.createElement('h3');
   title.textContent = 'Para quem é a carta?';
@@ -858,6 +871,165 @@ async function syncLetterPeople() {
   panel.append(title, search, scroll);
   drawRows();
   if (query) search.focus();
+}
+
+function sendLetterChoice(text) {
+  if (!state.activeId || state.letterChoosing) return;
+  state.letterChoosing = true;
+  els.text.value = text;
+  sendText().finally(() => {
+    state.letterChoosing = false;
+  });
+}
+
+function renderLetterStyles(panel) {
+  panel.classList.remove('hidden');
+  panel.dataset.step = 'style';
+  panel.replaceChildren();
+  const title = document.createElement('h3');
+  title.textContent = 'Como vai ser a carta?';
+  const list = document.createElement('div');
+  list.className = 'letter-choice-list';
+  [
+    ['1', 'Carta decorada'],
+    ['2', 'Carta com corações'],
+    ['3', 'Papel antigo'],
+    ['4', 'Carta da noite'],
+    ['5', 'Carta com flores'],
+  ].forEach(([value, label]) => {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'ghost';
+    button.textContent = label;
+    button.addEventListener('click', () => sendLetterChoice(value));
+    list.appendChild(button);
+  });
+  panel.append(title, list);
+}
+
+function customField(label, name, value, placeholder) {
+  const wrap = document.createElement('label');
+  wrap.className = 'letter-custom-field';
+  const caption = document.createElement('span');
+  caption.textContent = label;
+  const input = document.createElement('input');
+  input.name = name;
+  input.value = value || '';
+  input.placeholder = placeholder || 'Opcional';
+  input.maxLength = name === 'postscript' || name === 'signature' ? 120 : 80;
+  wrap.append(caption, input);
+  return wrap;
+}
+
+function customSelect(label, name, value, options) {
+  const wrap = document.createElement('label');
+  wrap.className = 'letter-custom-field';
+  const caption = document.createElement('span');
+  caption.textContent = label;
+  const select = document.createElement('select');
+  select.name = name;
+  options.forEach(([id, text]) => {
+    const option = document.createElement('option');
+    option.value = id;
+    option.textContent = text;
+    if (id === value) option.selected = true;
+    select.appendChild(option);
+  });
+  wrap.append(caption, select);
+  return wrap;
+}
+
+function readLetterCustom(panel) {
+  const value = (name) => panel.querySelector(`[name="${name}"]`)?.value || '';
+  return {
+    title: value('title'),
+    greeting: value('greeting'),
+    signature: value('signature'),
+    dedication: value('dedication'),
+    place: value('place'),
+    dateLine: value('dateLine'),
+    postscript: value('postscript'),
+    ink: value('ink'),
+    seal: value('seal'),
+    frame: value('frame'),
+    font: value('font'),
+    align: value('align'),
+    showDate: value('showDate') !== 'nao',
+  };
+}
+
+async function finishLetterFromPanel(auto) {
+  if (!state.activeId || state.letterChoosing) return;
+  const panel = document.getElementById('letter-people');
+  state.letterChoosing = true;
+  try {
+    const payload = auto
+      ? { chatId: state.activeId, auto: true }
+      : { chatId: state.activeId, auto: false, extras: readLetterCustom(panel) };
+    await api('/api/letters/finish', { method: 'POST', json: payload });
+    panel.dataset.step = '';
+    await refreshChats();
+    syncLetterPeople().catch(() => {});
+  } catch (err) {
+    toast(err.message, 'error');
+  } finally {
+    state.letterChoosing = false;
+  }
+}
+
+function renderLetterCustom(panel, data) {
+  const defaults = data.defaults || {};
+  panel.classList.remove('hidden');
+  panel.dataset.step = 'customize';
+  panel.replaceChildren();
+  const title = document.createElement('h3');
+  title.textContent = 'Personalizar carta';
+  const help = document.createElement('p');
+  help.className = 'muted';
+  help.textContent = 'Tudo é opcional. O que ficar em branco eu preencho sozinho.';
+  const form = document.createElement('div');
+  form.className = 'letter-custom';
+  form.append(
+    customField('Assinatura', 'signature', '', 'Ex.: Assinado, SEU'),
+    customField('Saudação', 'greeting', '', defaults.greeting || 'Para quem recebe'),
+    customField('Título', 'title', '', defaults.title || 'Carta'),
+    customField('Dedicatória', 'dedication', '', 'Uma linha curta'),
+    customField('Local', 'place', '', 'Cidade, se quiser'),
+    customField('Data', 'dateLine', '', defaults.dateLine || ''),
+    customField('P.S.', 'postscript', '', 'Um recado no fim da carta'),
+    customSelect('Mostrar data', 'showDate', 'sim', [['sim', 'Sim'], ['nao', 'Não']]),
+    customSelect('Tinta', 'ink', 'padrao', [['padrao', 'Padrão do estilo'], ['vinho', 'Vinho'], ['azul', 'Azul'], ['dourado', 'Dourado'], ['clara', 'Clara']]),
+    customSelect('Selo', 'seal', defaults.seal || 'estrela', [['coracao', 'Coração'], ['estrela', 'Estrela'], ['lua', 'Lua'], ['flor', 'Flor'], ['nenhum', 'Sem selo']]),
+    customSelect('Moldura', 'frame', 'estilo', [['estilo', 'Do estilo'], ['simples', 'Simples'], ['dupla', 'Dupla'], ['nenhuma', 'Sem moldura']]),
+    customSelect('Letra', 'font', 'classica', [['classica', 'Clássica'], ['maquina', 'Máquina'], ['manuscrita', 'Manuscrita']]),
+    customSelect('Texto', 'align', 'esquerda', [['esquerda', 'À esquerda'], ['centro', 'Centralizado']])
+  );
+  const actions = document.createElement('div');
+  actions.className = 'letter-custom-actions';
+  const auto = document.createElement('button');
+  auto.type = 'button';
+  auto.className = 'solid';
+  auto.textContent = 'Preencher Automático';
+  auto.addEventListener('click', () => finishLetterFromPanel(true));
+  const send = document.createElement('button');
+  send.type = 'button';
+  send.className = 'ghost';
+  send.textContent = 'Enviar carta';
+  send.addEventListener('click', () => finishLetterFromPanel(false));
+  actions.append(auto, send);
+  panel.append(title, help, form, actions);
+}
+
+async function saveLetterToGallery(letter) {
+  try {
+    const result = await downloadLetterImage(letter);
+    if (result === 'cancelled') return;
+    await api(`/api/letters/${letter.id}/gallery`, { method: 'POST', json: { saved: true } });
+    toast(result === 'shared' ? 'Carta pronta para salvar na galeria.' : 'Carta salva na galeria.');
+    refreshMailboxCount().catch(() => {});
+  } catch (err) {
+    toast(err.message || 'Não foi possível salvar a carta.', 'error');
+  }
 }
 
 function chooseLetterPerson(person) {
@@ -2217,6 +2389,24 @@ async function refreshMailboxCount() {
   }
 }
 
+async function openLetterFromMailbox(letter, close) {
+  close();
+  try {
+    const opened = await api(`/api/letters/${letter.id}/open`, { method: 'POST', json: {} });
+    if (letter.status === 'waiting') {
+      await showLetter(opened.letter, {
+        onOpen: async () => opened.letter,
+        onSave: (item) => saveLetterToGallery(item),
+      });
+    } else {
+      await showSavedLetter(opened.letter, { onSave: (item) => saveLetterToGallery(item) });
+    }
+    refreshMailboxCount().catch(() => {});
+  } catch (err) {
+    toast(err.message, 'error');
+  }
+}
+
 async function openMailbox() {
   try {
     const data = await api('/api/letters/mailbox');
@@ -2226,48 +2416,90 @@ async function openMailbox() {
       help.className = 'muted';
       help.textContent = 'Aqui ficam todas as cartas que você recebeu.';
       sheet.appendChild(help);
-      if (!letters.length) {
-        const empty = document.createElement('p');
-        empty.textContent = 'Nenhuma carta no correio ainda.';
-        sheet.appendChild(empty);
-        return;
-      }
+      const filters = document.createElement('div');
+      filters.className = 'letter-choice-list';
       const list = document.createElement('div');
       list.className = 'mailbox-list';
-      letters.forEach((letter) => {
-        const card = document.createElement('button');
-        card.type = 'button';
-        card.className = letter.status === 'waiting' ? 'mailbox-card is-new' : 'mailbox-card';
-        const from = document.createElement('strong');
-        const senderName = letter.sender ? letter.sender.displayName : 'Alguém';
-        from.textContent = letter.sender && state.me && letter.sender.id === state.me.id ? 'De você' : `De ${senderName}`;
-        const style = document.createElement('span');
-        style.textContent = letter.styleLabel || 'Carta';
-        const when = document.createElement('small');
-        when.textContent = formatDateTime(letter.createdAt) || '';
-        card.append(from, style, when);
-        card.addEventListener('click', async () => {
-          close();
-          try {
-            if (letter.status === 'waiting') {
-              await showLetter(letter, {
-                onOpen: async (item) => {
-                  const opened = await api(`/api/letters/${item.id}/open`, { method: 'POST', json: {} });
-                  return opened.letter;
-                },
-              });
-            } else {
-              const opened = await api(`/api/letters/${letter.id}/open`, { method: 'POST', json: {} });
-              await showSavedLetter(opened.letter);
-            }
-            refreshMailboxCount().catch(() => {});
-          } catch (err) {
-            toast(err.message, 'error');
-          }
+      let filter = 'todas';
+      const draw = () => {
+        list.replaceChildren();
+        const visible = letters.filter((letter) => {
+          if (filter === 'favoritas') return letter.favorite;
+          if (filter === 'galeria') return letter.inGallery;
+          return true;
         });
-        list.appendChild(card);
+        if (!visible.length) {
+          const empty = document.createElement('p');
+          empty.textContent = filter === 'favoritas'
+            ? 'Nenhuma carta favorita ainda.'
+            : filter === 'galeria'
+              ? 'Nenhuma carta salva na galeria ainda.'
+              : 'Nenhuma carta no correio ainda.';
+          list.appendChild(empty);
+          return;
+        }
+        visible.forEach((letter) => {
+          const card = document.createElement('div');
+          card.className = letter.status === 'waiting' ? 'mailbox-card is-new' : 'mailbox-card';
+          const open = document.createElement('button');
+          open.type = 'button';
+          open.className = 'mailbox-open';
+          const from = document.createElement('strong');
+          const senderName = letter.sender ? letter.sender.displayName : 'Alguém';
+          from.textContent = letter.sender && state.me && letter.sender.id === state.me.id ? 'De você' : `De ${senderName}`;
+          const style = document.createElement('span');
+          style.textContent = `${letter.styleLabel || 'Carta'}${letter.favorite ? ' · favorita' : ''}${letter.inGallery ? ' · na galeria' : ''}`;
+          const when = document.createElement('small');
+          when.textContent = formatDateTime(letter.createdAt) || '';
+          open.append(from, style, when);
+          open.addEventListener('click', () => openLetterFromMailbox(letter, close));
+          const actions = document.createElement('div');
+          actions.className = 'mailbox-actions';
+          const fav = document.createElement('button');
+          fav.type = 'button';
+          fav.className = 'ghost';
+          fav.textContent = letter.favorite ? 'Desfavoritar' : 'Favoritar';
+          fav.addEventListener('click', async () => {
+            try {
+              const saved = await api(`/api/letters/${letter.id}/favorite`, { method: 'POST', json: { favorite: !letter.favorite } });
+              letter.favorite = Boolean(saved.letter && saved.letter.favorite);
+              draw();
+              toast(letter.favorite ? 'Carta favoritada.' : 'Carta saiu das favoritas.');
+            } catch (err) {
+              toast(err.message, 'error');
+            }
+          });
+          const gallery = document.createElement('button');
+          gallery.type = 'button';
+          gallery.className = 'ghost';
+          gallery.textContent = letter.inGallery ? 'Salva na galeria' : 'Salvar na galeria';
+          gallery.addEventListener('click', async () => {
+            const opened = letter.status === 'waiting'
+              ? (await api(`/api/letters/${letter.id}/open`, { method: 'POST', json: {} })).letter
+              : letter;
+            letter.status = 'opened';
+            await saveLetterToGallery(opened);
+            letter.inGallery = true;
+            draw();
+          });
+          actions.append(fav, gallery);
+          card.append(open, actions);
+          list.appendChild(card);
+        });
+      };
+      [['todas', 'Todas'], ['favoritas', 'Favoritas'], ['galeria', 'Galeria']].forEach(([id, label]) => {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'ghost';
+        button.textContent = label;
+        button.addEventListener('click', () => {
+          filter = id;
+          draw();
+        });
+        filters.appendChild(button);
       });
-      sheet.appendChild(list);
+      sheet.append(filters, list);
+      draw();
     });
   } catch (err) {
     toast(err.message, 'error');

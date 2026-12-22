@@ -117,12 +117,64 @@ router.get('/letters/mailbox', (req, res) => {
   }
 });
 
+router.get('/letters/gallery', (req, res) => {
+  try {
+    res.json({ letters: letters.galleryFor(req.user.id) });
+  } catch (err) {
+    console.error('[letters] gallery', err);
+    res.status(500).json({ error: 'Não foi possível abrir a galeria de cartas.' });
+  }
+});
+
+router.post('/letters/finish', (req, res) => {
+  try {
+    const chatId = Number(req.body.chatId);
+    const result = letters.finishLetter(chatId, req.user.id, {
+      auto: Boolean(req.body.auto),
+      extras: req.body.extras,
+    });
+    const io = req.app.get('io');
+    result.replies.forEach((message) => {
+      if (io && typeof req.app.get('broadcastMessage') === 'function') req.app.get('broadcastMessage')(message);
+    });
+    if (result.letter && io) {
+      io.to(`user:${result.letter.recipient.id}`).emit('letter:new', { letter: result.letter });
+    }
+    scheduleBackup('carta');
+    res.status(201).json({
+      letter: result.letter,
+      messages: result.replies.map((message) => chatService.serializeMessage(message, req.user.id)),
+    });
+  } catch (err) {
+    res.status(err.status || 500).json({ error: err.status ? err.message : 'Não foi possível enviar a carta.' });
+  }
+});
+
 router.get('/letters/session', (req, res) => {
   try {
     res.json(letters.sessionState(req.user.id));
   } catch (err) {
     console.error('[letters] session', err);
     res.status(500).json({ error: 'Não foi possível carregar as pessoas da carta.' });
+  }
+});
+
+router.post('/letters/:id/favorite', (req, res) => {
+  try {
+    const letter = letters.setFavorite(req.user.id, Number(req.params.id), Boolean(req.body && req.body.favorite));
+    res.json({ letter });
+  } catch (err) {
+    res.status(err.status || 500).json({ error: err.status ? err.message : 'Não foi possível favoritar a carta.' });
+  }
+});
+
+router.post('/letters/:id/gallery', (req, res) => {
+  try {
+    const letter = letters.setGallery(req.user.id, Number(req.params.id), req.body && req.body.saved !== false);
+    scheduleBackup('carta na galeria');
+    res.json({ letter });
+  } catch (err) {
+    res.status(err.status || 500).json({ error: err.status ? err.message : 'Não foi possível salvar a carta na galeria.' });
   }
 });
 

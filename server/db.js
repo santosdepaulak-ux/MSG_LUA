@@ -381,6 +381,32 @@ function applySchema(database) {
       FOREIGN KEY (user_id) REFERENCES users(id)
     );
   `);
+  const letterCols = database.prepare('PRAGMA table_info(letters)').all().map((c) => c.name);
+  if (!letterCols.includes('extras')) {
+    database.exec('ALTER TABLE letters ADD COLUMN extras TEXT');
+  }
+  const letterSessionCols = database.prepare('PRAGMA table_info(letter_sessions)').all().map((c) => c.name);
+  if (!letterSessionCols.includes('style')) {
+    database.exec('ALTER TABLE letter_sessions ADD COLUMN style TEXT');
+  }
+  database.exec(`
+    CREATE TABLE IF NOT EXISTS letter_favorites (
+      user_id INTEGER NOT NULL,
+      letter_id INTEGER NOT NULL,
+      created_at TEXT NOT NULL,
+      PRIMARY KEY (user_id, letter_id),
+      FOREIGN KEY (user_id) REFERENCES users(id),
+      FOREIGN KEY (letter_id) REFERENCES letters(id)
+    );
+    CREATE TABLE IF NOT EXISTS letter_gallery (
+      user_id INTEGER NOT NULL,
+      letter_id INTEGER NOT NULL,
+      created_at TEXT NOT NULL,
+      PRIMARY KEY (user_id, letter_id),
+      FOREIGN KEY (user_id) REFERENCES users(id),
+      FOREIGN KEY (letter_id) REFERENCES letters(id)
+    );
+  `);
 }
 
 function seedLetterBot(database) {

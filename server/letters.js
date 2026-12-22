@@ -56,14 +56,14 @@ function sessionFor(userId) {
   return getDb().prepare('SELECT * FROM letter_sessions WHERE user_id = ?').get(userId);
 }
 
-function saveSession(userId, step, recipientId, body) {
+function saveSession(userId, step, recipientId, body, style) {
   getDb()
     .prepare(
-      `INSERT INTO letter_sessions (user_id, step, recipient_id, body, updated_at)
-       VALUES (?, ?, ?, ?, ?)
-       ON CONFLICT(user_id) DO UPDATE SET step = excluded.step, recipient_id = excluded.recipient_id, body = excluded.body, updated_at = excluded.updated_at`
+      `INSERT INTO letter_sessions (user_id, step, recipient_id, body, style, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?)
+       ON CONFLICT(user_id) DO UPDATE SET step = excluded.step, recipient_id = excluded.recipient_id, body = excluded.body, style = excluded.style, updated_at = excluded.updated_at`
     )
-    .run(userId, step, recipientId || null, body || null, nowIso());
+    .run(userId, step, recipientId || null, body || null, style || null, nowIso());
 }
 
 function clearSession(userId) {
@@ -106,13 +106,96 @@ function listRecipients(senderId) {
     }));
 }
 
+function letterDate() {
+  return new Intl.DateTimeFormat('pt-BR', {
+    timeZone: 'America/Sao_Paulo',
+    day: 'numeric',
+    month: 'long',
+    year: 'numeric',
+  }).format(new Date());
+}
+
+function defaultExtras(senderId, recipientId, style) {
+  const sender = chatService.getUserById(senderId);
+  const recipient = chatService.getUserById(recipientId);
+  const seal = style === 'coracoes' ? 'coracao' : style === 'flores' ? 'flor' : style === 'noite' ? 'lua' : 'estrela';
+  return {
+    title: STYLES[style] || 'Carta',
+    greeting: `Para ${recipient ? recipient.display_name : ''}`.trim(),
+    signature: `Com carinho, ${sender ? sender.display_name : ''}`.trim(),
+    dedication: '',
+    place: '',
+    dateLine: letterDate(),
+    postscript: '',
+    ink: 'padrao',
+    seal,
+    frame: 'estilo',
+    font: 'classica',
+    align: 'esquerda',
+    showDate: true,
+  };
+}
+
+const EXTRA_LIMITS = {
+  title: 40,
+  greeting: 60,
+  signature: 80,
+  dedication: 80,
+  place: 40,
+  dateLine: 40,
+  postscript: 120,
+};
+
+const EXTRA_CHOICES = {
+  ink: ['padrao', 'vinho', 'azul', 'dourado', 'clara'],
+  seal: ['coracao', 'estrela', 'lua', 'flor', 'nenhum'],
+  frame: ['estilo', 'simples', 'dupla', 'nenhuma'],
+  font: ['classica', 'maquina', 'manuscrita'],
+  align: ['esquerda', 'centro'],
+};
+
+function cleanExtras(raw, senderId, recipientId, style, auto) {
+  const base = defaultExtras(senderId, recipientId, style);
+  if (auto) return base;
+  const input = raw && typeof raw === 'object' ? raw : {};
+  const next = { ...base };
+  Object.keys(EXTRA_LIMITS).forEach((key) => {
+    const value = String(input[key] || '').replace(/\s+/g, ' ').trim().slice(0, EXTRA_LIMITS[key]);
+    if (value) next[key] = value;
+  });
+  Object.keys(EXTRA_CHOICES).forEach((key) => {
+    if (EXTRA_CHOICES[key].includes(input[key])) next[key] = input[key];
+  });
+  if (input.showDate === false || input.showDate === 'nao' || input.showDate === 'não') next.showDate = false;
+  if (input.showDate === true || input.showDate === 'sim') next.showDate = true;
+  return next;
+}
+
+function parseExtras(row) {
+  if (!row || !row.extras) return null;
+  try {
+    const data = JSON.parse(row.extras);
+    return data && typeof data === 'object' ? data : null;
+  } catch {
+    return null;
+  }
+}
+
 function sessionState(userId) {
   const session = sessionFor(userId);
   const step = session && session.step ? session.step : 'recipient';
-  return {
+  const state = {
     step,
     people: step === 'recipient' ? listRecipients(userId) : [],
   };
+  if (step === 'customize' && session) {
+    const recipient = chatService.getUserById(session.recipient_id);
+    state.style = session.style;
+    state.styleLabel = STYLES[session.style] || 'Carta';
+    state.recipientName = recipient ? recipient.display_name : '';
+    state.defaults = defaultExtras(userId, session.recipient_id, session.style);
+  }
+  return state;
 }
 
 function stylePrompt() {
@@ -140,7 +223,7 @@ function ensureWelcome(chatId, userId) {
   ];
 }
 
-function createLetter(senderId, recipientId, body, style) {
+function createLetter(senderId, recipientId, body, style, extras) {
   const since = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
   const recent = getDb()
     .prepare('SELECT COUNT(*) AS n FROM letters WHERE sender_id = ? AND created_at > ?')
@@ -152,10 +235,10 @@ function createLetter(senderId, recipientId, body, style) {
   }
   const info = getDb()
     .prepare(
-      `INSERT INTO letters (sender_id, recipient_id, body, style, status, created_at)
-       VALUES (?, ?, ?, ?, 'waiting', ?)`
+      `INSERT INTO letters (sender_id, recipient_id, body, style, extras, status, created_at)
+       VALUES (?, ?, ?, ?, ?, 'waiting', ?)`
     )
-    .run(senderId, recipientId, body, style, nowIso());
+    .run(senderId, recipientId, body, style, JSON.stringify(extras || defaultExtras(senderId, recipientId, style)), nowIso());
   return getDb().prepare('SELECT * FROM letters WHERE id = ?').get(info.lastInsertRowid);
 }
 
@@ -170,21 +253,78 @@ function publicLetter(row) {
     status: row.status,
     createdAt: row.created_at,
     openedAt: row.opened_at || null,
+    extras: parseExtras(row),
+    favorite: Boolean(row.favorite),
+    inGallery: Boolean(row.in_gallery),
     sender: sender ? { id: sender.id, displayName: sender.display_name, username: sender.username } : null,
     recipient: recipient ? { id: recipient.id, displayName: recipient.display_name, username: recipient.username } : null,
   };
 }
 
+function letterSelect(userId) {
+  return `
+    SELECT letters.*,
+      EXISTS(SELECT 1 FROM letter_favorites WHERE user_id = ${Number(userId)} AND letter_id = letters.id) AS favorite,
+      EXISTS(SELECT 1 FROM letter_gallery WHERE user_id = ${Number(userId)} AND letter_id = letters.id) AS in_gallery
+    FROM letters
+  `;
+}
+
 function mailboxFor(userId) {
   return getDb()
-    .prepare('SELECT * FROM letters WHERE recipient_id = ? ORDER BY id DESC LIMIT 200')
+    .prepare(`${letterSelect(userId)} WHERE recipient_id = ? ORDER BY id DESC LIMIT 200`)
     .all(userId)
     .map(publicLetter);
 }
 
+function galleryFor(userId) {
+  return getDb()
+    .prepare(
+      `${letterSelect(userId)}
+       WHERE recipient_id = ? AND id IN (SELECT letter_id FROM letter_gallery WHERE user_id = ?)
+       ORDER BY id DESC LIMIT 200`
+    )
+    .all(userId, userId)
+    .map(publicLetter);
+}
+
+function requireReceived(userId, letterId) {
+  const row = getDb().prepare('SELECT * FROM letters WHERE id = ? AND recipient_id = ?').get(letterId, userId);
+  if (!row) {
+    const err = new Error('Carta não encontrada.');
+    err.status = 404;
+    throw err;
+  }
+  return row;
+}
+
+function setFavorite(userId, letterId, favorite) {
+  requireReceived(userId, letterId);
+  if (favorite) {
+    getDb()
+      .prepare('INSERT OR IGNORE INTO letter_favorites (user_id, letter_id, created_at) VALUES (?, ?, ?)')
+      .run(userId, letterId, nowIso());
+  } else {
+    getDb().prepare('DELETE FROM letter_favorites WHERE user_id = ? AND letter_id = ?').run(userId, letterId);
+  }
+  return mailboxFor(userId).find((letter) => letter.id === letterId);
+}
+
+function setGallery(userId, letterId, saved) {
+  requireReceived(userId, letterId);
+  if (saved) {
+    getDb()
+      .prepare('INSERT OR IGNORE INTO letter_gallery (user_id, letter_id, created_at) VALUES (?, ?, ?)')
+      .run(userId, letterId, nowIso());
+  } else {
+    getDb().prepare('DELETE FROM letter_gallery WHERE user_id = ? AND letter_id = ?').run(userId, letterId);
+  }
+  return mailboxFor(userId).find((letter) => letter.id === letterId);
+}
+
 function pendingFor(userId) {
   return getDb()
-    .prepare("SELECT * FROM letters WHERE recipient_id = ? AND status = 'waiting' ORDER BY id ASC")
+    .prepare(`${letterSelect(userId)} WHERE recipient_id = ? AND status = 'waiting' ORDER BY id ASC`)
     .all(userId)
     .map(publicLetter);
 }
@@ -199,7 +339,31 @@ function openLetter(userId, letterId) {
   if (row.status !== 'opened') {
     getDb().prepare("UPDATE letters SET status = 'opened', opened_at = ? WHERE id = ?").run(nowIso(), row.id);
   }
-  return publicLetter(getDb().prepare('SELECT * FROM letters WHERE id = ?').get(row.id));
+  return mailboxFor(userId).find((letter) => letter.id === row.id);
+}
+
+function finishLetter(chatId, userId, options) {
+  if (!isLetterChat(chatId, userId)) {
+    const err = new Error('Conversa não encontrada.');
+    err.status = 404;
+    throw err;
+  }
+  const session = sessionFor(userId);
+  if (!session || session.step !== 'customize' || !session.recipient_id || !session.body || !session.style) {
+    const err = new Error('A carta ainda não está pronta para enviar.');
+    err.status = 400;
+    throw err;
+  }
+  const extras = cleanExtras(options && options.extras, userId, session.recipient_id, session.style, Boolean(options && options.auto));
+  const letter = createLetter(userId, session.recipient_id, session.body, session.style, extras);
+  clearSession(userId);
+  const recipient = chatService.getUserById(session.recipient_id);
+  const who = recipient.id === userId ? 'você' : recipient.display_name;
+  const when = recipient.id === userId
+    ? 'vai ficar no seu correio e aparecer quando você desbloquear o app.'
+    : 'vai aparecer quando essa pessoa desbloquear o app.';
+  const reply = botSay(chatId, `Pronto. ${STYLES[session.style]} para ${who} ${when}`);
+  return { replies: [reply], letter: publicLetter(letter) };
 }
 
 function handleUserText(chatId, userId, content) {
@@ -244,7 +408,7 @@ function handleUserText(chatId, userId, content) {
       replies.push(botSay(chatId, 'A carta precisa ter entre 2 e 800 caracteres.'));
       return { handled: true, replies, letter: null };
     }
-    saveSession(userId, 'style', session.recipient_id, text);
+    saveSession(userId, 'style', session.recipient_id, text, null);
     replies.push(botSay(chatId, stylePrompt()));
     return { handled: true, replies, letter: null };
   }
@@ -255,15 +419,24 @@ function handleUserText(chatId, userId, content) {
       replies.push(botSay(chatId, stylePrompt()));
       return { handled: true, replies, letter: null };
     }
-    const letter = createLetter(userId, session.recipient_id, session.body, style);
-    clearSession(userId);
-    const recipient = chatService.getUserById(session.recipient_id);
-    const who = recipient.id === userId ? 'você' : recipient.display_name;
-    const when = recipient.id === userId
-      ? 'vai ficar no seu correio e aparecer quando você desbloquear o app.'
-      : 'vai aparecer quando essa pessoa desbloquear o app.';
-    replies.push(botSay(chatId, `Pronto. ${STYLES[style]} para ${who} ${when}`));
-    return { handled: true, replies, letter: publicLetter(letter) };
+    saveSession(userId, 'customize', session.recipient_id, session.body, style);
+    replies.push(
+      botSay(
+        chatId,
+        'Quer personalizar a carta? A assinatura e os outros detalhes são opcionais.\nToque em Preencher Automático para eu completar com o padrão, ou escreva preencher automático.'
+      )
+    );
+    return { handled: true, replies, letter: null };
+  }
+
+  if (session.step === 'customize') {
+    const plain = lower.normalize('NFD').replace(/\p{M}/gu, '');
+    if (plain === 'preencher automatico' || plain === 'automatico' || plain === 'padrao' || plain === 'padrão') {
+      const finished = finishLetter(chatId, userId, { auto: true });
+      return { handled: true, replies: finished.replies, letter: finished.letter };
+    }
+    replies.push(botSay(chatId, 'Use o painel para personalizar, ou toque em Preencher Automático.'));
+    return { handled: true, replies, letter: null };
   }
 
   saveSession(userId, 'recipient', null, null);
@@ -278,7 +451,11 @@ module.exports = {
   handleUserText,
   pendingFor,
   mailboxFor,
+  galleryFor,
   openLetter,
   publicLetter,
   sessionState,
+  finishLetter,
+  setFavorite,
+  setGallery,
 };
