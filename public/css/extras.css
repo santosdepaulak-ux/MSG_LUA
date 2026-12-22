@@ -169,12 +169,29 @@ body[data-bubbles="compact"] .bubble { padding: 5px 8px 4px; }
 body[data-bubbles="roomy"] .messages { gap: 12px; }
 body[data-bubbles="roomy"] .bubble { padding: 12px 14px 8px; }
 
+.composer #btn-mic {
+  width: 44px;
+  height: 44px;
+}
+.composer #btn-mic svg {
+  width: 22px;
+  height: 22px;
+}
+
 @media (max-width: 520px) {
-  .composer { flex-wrap: wrap; }
+  .composer {
+    flex-wrap: wrap;
+    align-items: center;
+  }
   .composer textarea {
     flex: 1 1 100%;
     order: -1;
     min-height: 40px;
+  }
+  .composer #btn-mic {
+    margin-left: auto;
+    width: 42px;
+    height: 42px;
   }
 }
 
