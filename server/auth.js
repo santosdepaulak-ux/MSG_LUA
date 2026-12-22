@@ -143,6 +143,7 @@ function publicUser(user) {
     createdAt: user.created_at,
     blocked: Boolean(user.blocked),
     lockEnabled: Boolean(user.lock_hash),
+    statusText: user.status_text || '',
   };
 }
 

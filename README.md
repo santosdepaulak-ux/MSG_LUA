@@ -6,7 +6,7 @@ Aplicativo de mensagens no estilo WhatsApp Web. Roda na sua máquina com Node.js
 
 - Contas, senhas (hash bcrypt), sessões e perfil
 - Conversas individuais e grupos
-- Mensagens de texto, fotos, áudios e fotos de visualização única
+- Mensagens de texto, fotos, vídeos curtos, áudios, localização e fotos de visualização única
 - Confirmações de entrega e leitura, silêncio por conversa e preferências
 - Mensagens apagadas e arquivos de visualização única, preservados para o painel administrativo
 - Reações nas mensagens e a mensagem fixada de cada conversa
@@ -27,7 +27,7 @@ Abra [http://localhost:3000](http://localhost:3000).
 Na primeira execução o servidor cria:
 
 - `data/app.db` e `data/backups/`
-- `uploads/images/`, `uploads/audio/` e `uploads/avatars/`
+- `uploads/images/`, `uploads/audio/`, `uploads/videos/` e `uploads/avatars/`
 - `viz_unic/` para fotos de visualização única
 
 A pasta `viz_unic/` pode ser redirecionada com a variável `VIZ_UNIC_DIR`.
@@ -62,7 +62,8 @@ No perfil, cada pessoa pode criar um código numérico de bloqueio. Com o códig
 11. O botão de emoji abre um pacote animado, com busca e categorias. Uma mensagem só com um a três emojis aparece grande e animada. Toque duas vezes numa mensagem para reagir com coração, ou use **Reagir** no menu. A reação fica salva para todo mundo da conversa. **Fixar** deixa a mensagem no topo; toque na faixa para ir até ela. Ao abrir uma conversa com mensagens novas, uma faixa marca onde começam as não lidas. Em grupo, o aviso de digitação junta os nomes de quem está escrevendo.
 
 Os emojis animados são o Noto Animated Emoji, do Google, sob a licença Creative Commons Attribution 4.0. As animações foram redimensionadas para o Lua. A origem está em https://googlefonts.github.io/noto-emoji-animation/ e o texto da licença em `public/assets/emoji/LICENSE.txt`.
-12. No perfil, altere nome, foto, senha, som e tema. Veja e encerre **sessões ativas** em outros aparelhos. Use **Trocar de conta** para entrar na outra conta, por exemplo a de administrador, e voltar depois sem perder as duas sessões neste aparelho. **Sair** encerra só a conta atual.
+12. Toque na citação de uma resposta para ir até a mensagem original. **Selecionar** marca várias mensagens para encaminhar ou apagar de uma vez. O clipe aceita foto ou vídeo curto; o vídeo abre dentro da bolha. O áudio tenta mostrar a transcrição quando o navegador consegue ouvir a fala. O alfinete envia a localização e o cartão abre o mapa. No menu da conversa dá para arquivar, escolher uma pasta como Família, Trabalho ou Amigos, e mudar o tema só daquela conversa. As pastas também filtram a lista. No perfil: recado curto, bolhas compactas ou folgadas, e a opção de bloquear ao sair da tela. Desligada, essa opção mantém o bloqueio só no botão ou quando o aplicativo fecha de verdade. Toque no avatar para ver a foto em tela cheia. Em conversa direta, o telefone inicia uma chamada de voz. Enquanto alguém grava, aparece “está gravando áudio”. Se o navegador perceber a tecla Print Screen, a conversa direta registra um aviso; em muitos aparelhos isso não dá para detectar.
+13. No perfil, altere nome, foto, senha, som e tema. Veja e encerre **sessões ativas** em outros aparelhos. Use **Trocar de conta** para entrar na outra conta, por exemplo a de administrador, e voltar depois sem perder as duas sessões neste aparelho. **Sair** encerra só a conta atual.
 
 ## Painel administrativo
 

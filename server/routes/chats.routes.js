@@ -151,6 +151,48 @@ router.delete('/:id/members/:userId', (req, res) => {
   }
 });
 
+router.post('/:id/archive', (req, res) => {
+  try {
+    const chatId = Number(req.params.id);
+    if (!chatService.isMember(chatId, req.user.id)) {
+      return res.status(404).json({ error: 'Conversa não encontrada.' });
+    }
+    const archived = chatService.setArchived(chatId, req.user.id, Boolean(req.body && req.body.archived));
+    res.json({ archived });
+  } catch (err) {
+    console.error('[chats] archive', err);
+    res.status(500).json({ error: 'Não foi possível arquivar a conversa.' });
+  }
+});
+
+router.post('/:id/folder', (req, res) => {
+  try {
+    const chatId = Number(req.params.id);
+    if (!chatService.isMember(chatId, req.user.id)) {
+      return res.status(404).json({ error: 'Conversa não encontrada.' });
+    }
+    const folder = chatService.setFolder(chatId, req.user.id, req.body && req.body.folder);
+    res.json({ folder });
+  } catch (err) {
+    console.error('[chats] folder', err);
+    res.status(500).json({ error: 'Não foi possível salvar a pasta.' });
+  }
+});
+
+router.post('/:id/theme', (req, res) => {
+  try {
+    const chatId = Number(req.params.id);
+    if (!chatService.isMember(chatId, req.user.id)) {
+      return res.status(404).json({ error: 'Conversa não encontrada.' });
+    }
+    const chatTheme = chatService.setChatTheme(chatId, req.user.id, req.body && req.body.theme);
+    res.json({ chatTheme });
+  } catch (err) {
+    console.error('[chats] theme', err);
+    res.status(500).json({ error: 'Não foi possível salvar o tema da conversa.' });
+  }
+});
+
 router.post('/:id/pin', (req, res) => {
   try {
     const chatId = Number(req.params.id);

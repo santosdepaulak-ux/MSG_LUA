@@ -13,6 +13,7 @@ const {
   AUDIO_DIR,
   AVATARS_DIR,
   STICKERS_DIR,
+  VIDEOS_DIR,
   VIZ_UNIC_DIR,
   persistenceStatus,
 } = require('./paths');
@@ -33,6 +34,7 @@ function ensureFolders() {
     AUDIO_DIR,
     AVATARS_DIR,
     STICKERS_DIR,
+    VIDEOS_DIR,
     VIZ_UNIC_DIR,
   ].forEach(ensureDir);
 }
@@ -284,6 +286,30 @@ function applySchema(database) {
   const settingCols = database.prepare('PRAGMA table_info(user_settings)').all().map((c) => c.name);
   if (!settingCols.includes('theme')) {
     database.exec("ALTER TABLE user_settings ADD COLUMN theme TEXT NOT NULL DEFAULT 'dark'");
+  }
+  if (!settingCols.includes('lock_on_hide')) {
+    database.exec('ALTER TABLE user_settings ADD COLUMN lock_on_hide INTEGER NOT NULL DEFAULT 0');
+  }
+  if (!settingCols.includes('bubble_density')) {
+    database.exec("ALTER TABLE user_settings ADD COLUMN bubble_density TEXT NOT NULL DEFAULT 'cozy'");
+  }
+  const userColsNow = database.prepare('PRAGMA table_info(users)').all().map((c) => c.name);
+  if (!userColsNow.includes('status_text')) {
+    database.exec("ALTER TABLE users ADD COLUMN status_text TEXT NOT NULL DEFAULT ''");
+  }
+  const msgColsNow = database.prepare('PRAGMA table_info(messages)').all().map((c) => c.name);
+  if (!msgColsNow.includes('transcript')) {
+    database.exec('ALTER TABLE messages ADD COLUMN transcript TEXT');
+  }
+  const memberColsNow = database.prepare('PRAGMA table_info(chat_members)').all().map((c) => c.name);
+  if (!memberColsNow.includes('archived')) {
+    database.exec('ALTER TABLE chat_members ADD COLUMN archived INTEGER NOT NULL DEFAULT 0');
+  }
+  if (!memberColsNow.includes('folder')) {
+    database.exec("ALTER TABLE chat_members ADD COLUMN folder TEXT NOT NULL DEFAULT ''");
+  }
+  if (!memberColsNow.includes('chat_theme')) {
+    database.exec("ALTER TABLE chat_members ADD COLUMN chat_theme TEXT NOT NULL DEFAULT 'inherit'");
   }
 }
 

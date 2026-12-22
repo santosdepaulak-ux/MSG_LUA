@@ -2,7 +2,7 @@ const express = require('express');
 const multer = require('multer');
 const { requireUser } = require('../auth');
 const chatService = require('../chat-service');
-const { saveImage, saveAudio, saveSingleView } = require('../media');
+const { saveImage, saveAudio, saveVideo, saveSingleView } = require('../media');
 const { scheduleBackup } = require('../backup');
 const { isBuiltin } = require('../stickers');
 const { rememberSticker } = require('./stickers.routes');
@@ -12,7 +12,7 @@ router.use(requireUser);
 
 const upload = multer({
   storage: multer.memoryStorage(),
-  limits: { fileSize: 15 * 1024 * 1024, files: 1 },
+  limits: { fileSize: 30 * 1024 * 1024, files: 1 },
 });
 
 function assertMember(req, res) {
@@ -148,7 +148,25 @@ router.post('/chat/:chatId/media', upload.single('file'), (req, res) => {
         durationMs,
         replyToId: req.body.replyToId,
       });
+      const transcript = String(req.body.transcript || '').replace(/\s+/g, ' ').trim().slice(0, 2000);
+      if (transcript) {
+        require('../db').getDb().prepare('UPDATE messages SET transcript = ? WHERE id = ?').run(transcript, message.id);
+        message = require('../db').getDb().prepare('SELECT * FROM messages WHERE id = ?').get(message.id);
+      }
       scheduleBackup('áudio');
+    } else if (kind === 'video') {
+      const saved = saveVideo(req.file);
+      const durationMs = Number(req.body.durationMs) || null;
+      message = chatService.insertMessage({
+        chatId,
+        senderId: req.user.id,
+        type: 'video',
+        content: null,
+        attachmentPath: saved.relative,
+        durationMs,
+        replyToId: req.body.replyToId,
+      });
+      scheduleBackup('vídeo');
     } else {
       return res.status(400).json({ error: 'Tipo de mídia inválido.' });
     }
@@ -162,6 +180,32 @@ router.post('/chat/:chatId/media', upload.single('file'), (req, res) => {
   } catch (err) {
     console.error('[messages] media', err);
     res.status(err.status || 500).json({ error: err.status ? err.message : 'Não foi possível enviar a mídia.' });
+  }
+});
+
+router.post('/chat/:chatId/location', (req, res) => {
+  try {
+    const chatId = assertMember(req, res);
+    if (!chatId) return;
+    const lat = Number(req.body && req.body.lat);
+    const lng = Number(req.body && req.body.lng);
+    if (!Number.isFinite(lat) || !Number.isFinite(lng) || lat < -90 || lat > 90 || lng < -180 || lng > 180) {
+      return res.status(400).json({ error: 'Localização inválida.' });
+    }
+    const label = String((req.body && req.body.label) || '').trim().slice(0, 80);
+    const message = chatService.insertMessage({
+      chatId,
+      senderId: req.user.id,
+      type: 'location',
+      content: JSON.stringify({ lat, lng, label }),
+      replyToId: req.body && req.body.replyToId,
+    });
+    scheduleBackup('localização');
+    if (typeof req.app.get('broadcastMessage') === 'function') req.app.get('broadcastMessage')(message);
+    res.status(201).json({ message: chatService.serializeMessage(message, req.user.id) });
+  } catch (err) {
+    console.error('[messages] location', err);
+    res.status(err.status || 500).json({ error: err.status ? err.message : 'Não foi possível enviar a localização.' });
   }
 });
 
@@ -215,6 +259,9 @@ router.post('/:id/forward', (req, res) => {
     if (source.type === 'single_view_photo') {
       return res.status(400).json({ error: 'Foto de visualização única não pode ser encaminhada.' });
     }
+    if (source.type === 'notice' || source.type === 'call') {
+      return res.status(400).json({ error: 'Este aviso não pode ser encaminhado.' });
+    }
     const chatIds = [...new Set((req.body.chatIds || []).map(Number).filter(Boolean))];
     if (!chatIds.length) return res.status(400).json({ error: 'Escolha pelo menos uma conversa.' });
     const created = [];
@@ -229,6 +276,10 @@ router.post('/:id/forward', (req, res) => {
         durationMs: source.duration_ms,
         forwarded: true,
       });
+      if (source.transcript) {
+        require('../db').getDb().prepare('UPDATE messages SET transcript = ? WHERE id = ?').run(source.transcript, message.id);
+        message.transcript = source.transcript;
+      }
       scheduleBackup('encaminhar');
       if (typeof req.app.get('broadcastMessage') === 'function') req.app.get('broadcastMessage')(message);
       created.push(chatService.serializeMessage(message, req.user.id));

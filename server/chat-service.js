@@ -40,7 +40,7 @@ function memberIds(chatId) {
 function chatMembersPublic(chatId) {
   return getDb()
     .prepare(
-      `SELECT u.id, u.username, u.display_name, u.avatar_path, u.role, u.online, u.last_seen_at, u.created_at
+      `SELECT u.id, u.username, u.display_name, u.avatar_path, u.role, u.online, u.last_seen_at, u.created_at, u.status_text
        FROM chat_members m
        JOIN users u ON u.id = m.user_id
        WHERE m.chat_id = ? AND u.role = 'user'
@@ -143,6 +143,10 @@ function previewFor(message, viewerId) {
   if (message.type === 'audio') return 'Áudio';
   if (message.type === 'single_view_photo') return 'Foto de visualização única';
   if (message.type === 'sticker') return 'Figurinha';
+  if (message.type === 'video') return 'Vídeo';
+  if (message.type === 'location') return 'Localização';
+  if (message.type === 'call') return message.content || 'Chamada de voz';
+  if (message.type === 'notice') return message.content || 'Aviso';
   return message.content || '';
 }
 
@@ -174,7 +178,7 @@ function listChatsForUser(userId) {
   const db = getDb();
   const rows = db
     .prepare(
-      `SELECT c.*, m.muted_until, m.last_read_at, m.wallpaper
+      `SELECT c.*, m.muted_until, m.last_read_at, m.wallpaper, m.archived, m.folder, m.chat_theme
        FROM chat_members m
        JOIN chats c ON c.id = m.chat_id
        WHERE m.user_id = ?
@@ -221,6 +225,9 @@ function listChatsForUser(userId) {
       muted,
       mutedUntil: muted ? chat.muted_until : null,
       wallpaper: chat.wallpaper || 'none',
+      archived: Boolean(chat.archived),
+      folder: chat.folder || '',
+      chatTheme: chat.chat_theme === 'light' || chat.chat_theme === 'dark' ? chat.chat_theme : 'inherit',
       disappearSeconds: Number(chat.disappear_seconds) || 0,
       pinned: pinnedPayload(chat, userId),
       unread: unreadCount(chat.id, userId, chat.last_read_at),
@@ -313,6 +320,7 @@ function serializeMessage(message, viewerId) {
       seenAt: r.seen_at,
     })),
     singleView,
+    transcript: deletedForAll ? null : message.transcript || null,
     reactions: deletedForAll ? [] : reactionsFor(message.id, viewerId),
   };
 }
@@ -581,6 +589,10 @@ function replyPreview(replyToId) {
   else if (original.type === 'audio') preview = 'Áudio';
   else if (original.type === 'single_view_photo') preview = 'Foto de visualização única';
   else if (original.type === 'sticker') preview = 'Figurinha';
+  else if (original.type === 'video') preview = 'Vídeo';
+  else if (original.type === 'location') preview = 'Localização';
+  else if (original.type === 'call') preview = original.content || 'Chamada de voz';
+  else if (original.type === 'notice') preview = original.content || 'Aviso';
   return {
     id: original.id,
     senderName: sender ? sender.display_name : 'Mensagem',
@@ -904,4 +916,37 @@ module.exports = {
   reactionsFor,
   setPinnedMessage,
   pinnedPayload,
+  setArchived,
+  setFolder,
+  setChatTheme,
+  unarchiveChat,
 };
+
+function setArchived(chatId, userId, archived) {
+  getDb()
+    .prepare('UPDATE chat_members SET archived = ? WHERE chat_id = ? AND user_id = ?')
+    .run(archived ? 1 : 0, chatId, userId);
+  return Boolean(archived);
+}
+
+function setFolder(chatId, userId, folder) {
+  const value = String(folder || '').trim().slice(0, 24);
+  getDb()
+    .prepare('UPDATE chat_members SET folder = ? WHERE chat_id = ? AND user_id = ?')
+    .run(value, chatId, userId);
+  return value;
+}
+
+function setChatTheme(chatId, userId, theme) {
+  const value = theme === 'light' || theme === 'dark' ? theme : 'inherit';
+  getDb()
+    .prepare('UPDATE chat_members SET chat_theme = ? WHERE chat_id = ? AND user_id = ?')
+    .run(value, chatId, userId);
+  return value;
+}
+
+function unarchiveChat(chatId, userId) {
+  getDb()
+    .prepare('UPDATE chat_members SET archived = 0 WHERE chat_id = ? AND user_id = ? AND archived = 1')
+    .run(chatId, userId);
+}

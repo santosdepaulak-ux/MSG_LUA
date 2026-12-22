@@ -55,6 +55,8 @@ function settingsFor(userId) {
     notifySound: Boolean(row.notify_sound),
     desktopNotifications: Boolean(row.desktop_notifications),
     theme: row.theme === 'light' ? 'light' : 'dark',
+    lockOnHide: Boolean(row.lock_on_hide),
+    bubbleDensity: ['compact', 'cozy', 'roomy'].includes(row.bubble_density) ? row.bubble_density : 'cozy',
   };
 }
 
@@ -319,8 +321,23 @@ router.patch('/profile', requireUser, (req, res) => {
     if (displayName.length < 1 || displayName.length > 60) {
       return res.status(400).json({ error: 'O nome de exibição deve ter entre 1 e 60 caracteres.' });
     }
+    const statusText = req.body.statusText === undefined
+      ? null
+      : String(req.body.statusText || '').replace(/\s+/g, ' ').trim().slice(0, 80);
     getDb().prepare('UPDATE users SET display_name = ? WHERE id = ?').run(displayName, req.user.id);
+    if (statusText !== null) {
+      getDb().prepare('UPDATE users SET status_text = ? WHERE id = ?').run(statusText, req.user.id);
+    }
     const user = getDb().prepare('SELECT * FROM users WHERE id = ?').get(req.user.id);
+    const io = req.app.get('io');
+    if (io) {
+      io.emit('presence:update', {
+        userId: user.id,
+        online: Boolean(user.online),
+        lastSeenAt: user.last_seen_at,
+        statusText: user.status_text || '',
+      });
+    }
     res.json({ user: publicUser(user) });
   } catch (err) {
     console.error('[auth] profile', err);
@@ -355,11 +372,17 @@ router.patch('/settings', requireUser, (req, res) => {
         ? current.desktopNotifications
         : Boolean(req.body.desktopNotifications);
     const theme = req.body.theme === 'light' || req.body.theme === 'dark' ? req.body.theme : current.theme;
+    const lockOnHide = req.body.lockOnHide === undefined ? current.lockOnHide : Boolean(req.body.lockOnHide);
+    const bubbleDensity = ['compact', 'cozy', 'roomy'].includes(req.body.bubbleDensity)
+      ? req.body.bubbleDensity
+      : current.bubbleDensity;
     getDb()
       .prepare(
-        'UPDATE user_settings SET notify_sound = ?, desktop_notifications = ?, theme = ? WHERE user_id = ?'
+        `UPDATE user_settings
+         SET notify_sound = ?, desktop_notifications = ?, theme = ?, lock_on_hide = ?, bubble_density = ?
+         WHERE user_id = ?`
       )
-      .run(notifySound ? 1 : 0, desktopNotifications ? 1 : 0, theme, req.user.id);
+      .run(notifySound ? 1 : 0, desktopNotifications ? 1 : 0, theme, lockOnHide ? 1 : 0, bubbleDensity, req.user.id);
     res.json({ settings: settingsFor(req.user.id) });
   } catch (err) {
     console.error('[auth] settings', err);

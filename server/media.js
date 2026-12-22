@@ -1,7 +1,7 @@
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
-const { IMAGES_DIR, AUDIO_DIR, AVATARS_DIR, STICKERS_DIR, VIZ_UNIC_DIR } = require('./paths');
+const { IMAGES_DIR, AUDIO_DIR, VIDEOS_DIR, AVATARS_DIR, STICKERS_DIR, VIZ_UNIC_DIR } = require('./paths');
 const { safeStoredName } = require('./security');
 
 const IMAGE_TYPES = {
@@ -20,6 +20,7 @@ const AUDIO_TYPES = {
 
 const MAX_IMAGE = 10 * 1024 * 1024;
 const MAX_AUDIO = 15 * 1024 * 1024;
+const MAX_VIDEO = 28 * 1024 * 1024;
 
 function sniffImage(buffer) {
   if (!buffer || buffer.length < 12) return null;
@@ -90,6 +91,23 @@ function saveAvatar(file) {
   return { filename, mime, size: file.buffer.length, relative: `avatars/${filename}` };
 }
 
+function sniffVideo(buffer) {
+  if (!buffer || buffer.length < 12) return null;
+  if (buffer.toString('ascii', 4, 8) === 'ftyp') return 'video/mp4';
+  if (buffer[0] === 0x1a && buffer[1] === 0x45 && buffer[2] === 0xdf && buffer[3] === 0xa3) return 'video/webm';
+  return null;
+}
+
+function saveVideo(file) {
+  if (!file || !file.buffer) throw httpError(400, 'Envie um vídeo.');
+  if (file.buffer.length > MAX_VIDEO) throw httpError(400, 'O vídeo ultrapassa 28 MB.');
+  const mime = sniffVideo(file.buffer);
+  if (!mime) throw httpError(400, 'Use um vídeo MP4 ou WEBM.');
+  const filename = randomName(mime === 'video/mp4' ? 'mp4' : 'webm');
+  writeBuffer(VIDEOS_DIR, filename, file.buffer);
+  return { filename, mime, size: file.buffer.length, relative: `videos/${filename}` };
+}
+
 function saveAudio(file) {
   if (!file || !file.buffer) throw httpError(400, 'Envie um áudio.');
   if (file.buffer.length > MAX_AUDIO) throw httpError(400, 'O áudio ultrapassa 15 MB.');
@@ -123,7 +141,7 @@ function sanitizeOriginal(name) {
 
 function resolveUpload(kind, filename) {
   if (!safeStoredName(filename)) return null;
-  const map = { images: IMAGES_DIR, audio: AUDIO_DIR, avatars: AVATARS_DIR, stickers: STICKERS_DIR };
+  const map = { images: IMAGES_DIR, audio: AUDIO_DIR, videos: VIDEOS_DIR, avatars: AVATARS_DIR, stickers: STICKERS_DIR };
   const dir = map[kind];
   if (!dir) return null;
   const full = path.join(dir, filename);
@@ -149,8 +167,8 @@ function contentTypeFor(filePath) {
       '.png': 'image/png',
       '.webp': 'image/webp',
       '.gif': 'image/gif',
-      '.webm': 'audio/webm',
-      '.mp4': 'audio/mp4',
+      '.webm': 'video/webm',
+      '.mp4': 'video/mp4',
       '.ogg': 'audio/ogg',
       '.bin': 'application/octet-stream',
     }[ext] || 'application/octet-stream'
@@ -166,10 +184,12 @@ function httpError(status, message) {
 module.exports = {
   MAX_IMAGE,
   MAX_AUDIO,
+  MAX_VIDEO,
   saveImage,
   saveAvatar,
   saveSticker,
   saveAudio,
+  saveVideo,
   saveSingleView,
   resolveUpload,
   resolveSingleView,

@@ -104,11 +104,13 @@ function attachSockets(io) {
       try {
         const chatId = Number(payload && payload.chatId);
         if (!chatService.isMember(chatId, userId)) return;
+        const activity = payload.activity === 'recording' ? 'recording' : 'typing';
         socket.to(`chat:${chatId}`).emit('typing', {
           chatId,
           userId,
           displayName: socket.user.display_name,
           typing: Boolean(payload.typing),
+          activity,
         });
       } catch (err) {
         console.error('[socket] typing', err);
@@ -185,6 +187,81 @@ function attachSockets(io) {
       }
     });
 
+    socket.on('chat:screenshot', (payload) => {
+      try {
+        const chatId = Number(payload && payload.chatId);
+        if (!chatService.isMember(chatId, userId)) return;
+        const chat = chatService.getChat(chatId);
+        if (!chat || chat.type !== 'direct') return;
+        const recent = getDb()
+          .prepare(
+            `SELECT id FROM messages
+             WHERE chat_id = ? AND sender_id = ? AND type = 'notice'
+             ORDER BY id DESC LIMIT 1`
+          )
+          .get(chatId, userId);
+        if (recent) {
+          const last = getDb().prepare('SELECT created_at FROM messages WHERE id = ?').get(recent.id);
+          if (last && Date.now() - new Date(last.created_at).getTime() < 8000) return;
+        }
+        const message = chatService.insertMessage({
+          chatId,
+          senderId: userId,
+          type: 'notice',
+          content: `${socket.user.display_name} pode ter tirado um print. O navegador só percebe isso em alguns aparelhos.`,
+        });
+        broadcastMessage(io, message);
+      } catch (err) {
+        console.error('[socket] screenshot', err);
+      }
+    });
+
+    socket.on('call:signal', (payload) => {
+      try {
+        const chatId = Number(payload && payload.chatId);
+        const chat = chatService.getChat(chatId);
+        if (!chat || chat.type !== 'direct' || !chatService.isMember(chatId, userId)) return;
+        const kind = String((payload && payload.kind) || '');
+        if (!['invite', 'accept', 'reject', 'offer', 'answer', 'ice', 'hangup'].includes(kind)) return;
+        const members = chatService.memberIds(chatId).filter((id) => id !== userId);
+        members.forEach((memberId) => {
+          io.to(`user:${memberId}`).emit('call:signal', {
+            chatId,
+            fromId: userId,
+            fromName: socket.user.display_name,
+            kind,
+            sdp: payload.sdp || null,
+            candidate: payload.candidate || null,
+          });
+        });
+        if (kind === 'hangup' || kind === 'reject') {
+          const lastCall = getDb()
+            .prepare(
+              `SELECT created_at FROM messages
+               WHERE chat_id = ? AND type = 'call'
+               ORDER BY id DESC LIMIT 1`
+            )
+            .get(chatId);
+          if (lastCall && Date.now() - new Date(lastCall.created_at).getTime() < 4000) return;
+          const seconds = Math.max(0, Math.min(60 * 60 * 4, Number(payload.seconds) || 0));
+          const label = kind === 'reject'
+            ? 'Chamada de voz recusada'
+            : seconds > 0
+              ? `Chamada de voz · ${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`
+              : 'Chamada de voz encerrada';
+          const message = chatService.insertMessage({
+            chatId,
+            senderId: userId,
+            type: 'call',
+            content: label,
+          });
+          broadcastMessage(io, message);
+        }
+      } catch (err) {
+        console.error('[socket] call', err);
+      }
+    });
+
     socket.on('disconnect', () => {
       try {
         const remaining = removeSocket(userId, socket.id);
@@ -204,6 +281,7 @@ function attachSockets(io) {
 function broadcastMessage(io, message) {
   const members = chatService.memberIds(message.chat_id);
   members.forEach((memberId) => {
+    if (memberId !== message.sender_id) chatService.unarchiveChat(message.chat_id, memberId);
     const payload = chatService.serializeMessage(message, memberId);
     io.to(`user:${memberId}`).emit('message:new', payload);
     if (memberId !== message.sender_id && isUserConnected(memberId)) {

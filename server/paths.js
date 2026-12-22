@@ -23,6 +23,7 @@ const VAPID_PATH = path.join(DATA_DIR, '.vapid.json');
 const UPLOADS_DIR = VOLUME_ROOT ? path.join(VOLUME_ROOT, 'uploads') : path.join(ROOT, 'uploads');
 const IMAGES_DIR = path.join(UPLOADS_DIR, 'images');
 const AUDIO_DIR = path.join(UPLOADS_DIR, 'audio');
+const VIDEOS_DIR = path.join(UPLOADS_DIR, 'videos');
 const AVATARS_DIR = path.join(UPLOADS_DIR, 'avatars');
 const STICKERS_DIR = path.join(UPLOADS_DIR, 'stickers');
 const VIZ_UNIC_DIR = process.env.VIZ_UNIC_DIR
@@ -50,6 +51,7 @@ module.exports = {
   UPLOADS_DIR,
   IMAGES_DIR,
   AUDIO_DIR,
+  VIDEOS_DIR,
   AVATARS_DIR,
   STICKERS_DIR,
   VIZ_UNIC_DIR,

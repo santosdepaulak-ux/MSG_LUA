@@ -6,11 +6,13 @@ data/.jwt_secret
 data/.vapid.json
 uploads/images/*
 uploads/audio/*
+uploads/videos/*
 uploads/avatars/*
 uploads/stickers/*
 viz_unic/*
 !uploads/images/.gitkeep
 !uploads/audio/.gitkeep
+!uploads/videos/.gitkeep
 !uploads/avatars/.gitkeep
 !uploads/stickers/.gitkeep
 !viz_unic/.gitkeep

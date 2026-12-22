@@ -70,7 +70,6 @@ export function playUnlockReveal() {
         <div class="moon"></div>
         <div class="heart">${HEART_SVG}</div>
       </div>
-      <p class="caption">Lua</p>
     `;
     document.body.appendChild(stage);
     makeSparks(stage.querySelector('.sparks'));

@@ -7,14 +7,45 @@ const { resolveUpload, resolveSingleView, contentTypeFor } = require('../media')
 
 const router = express.Router();
 
-function sendFile(res, filePath, mime, downloadName) {
+function sendFile(req, res, filePath, mime, downloadName) {
+  const type = mime || contentTypeFor(filePath);
+  const stat = fs.statSync(filePath);
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('Cache-Control', 'private, no-store');
-  res.setHeader('Content-Type', mime || contentTypeFor(filePath));
+  res.setHeader('Content-Type', type);
+  res.setHeader('Accept-Ranges', 'bytes');
   if (downloadName) {
     res.setHeader('Content-Disposition', `attachment; filename="${downloadName}"`);
   }
+  const range = req.headers.range;
+  if (range) {
+    const match = /^bytes=(\d*)-(\d*)$/.exec(range);
+    if (!match) {
+      res.status(416).end();
+      return;
+    }
+    const start = match[1] ? Number(match[1]) : 0;
+    const end = match[2] ? Number(match[2]) : stat.size - 1;
+    if (!Number.isInteger(start) || !Number.isInteger(end) || start > end || start >= stat.size) {
+      res.status(416).setHeader('Content-Range', `bytes */${stat.size}`).end();
+      return;
+    }
+    const safeEnd = Math.min(end, stat.size - 1);
+    res.status(206);
+    res.setHeader('Content-Range', `bytes ${start}-${safeEnd}/${stat.size}`);
+    res.setHeader('Content-Length', String(safeEnd - start + 1));
+    fs.createReadStream(filePath, { start, end: safeEnd }).pipe(res);
+    return;
+  }
+  res.setHeader('Content-Length', String(stat.size));
   fs.createReadStream(filePath).pipe(res);
+}
+
+function mimeForUpload(kind, filePath) {
+  const ext = require('path').extname(filePath).toLowerCase();
+  if (kind === 'videos') return ext === '.mp4' ? 'video/mp4' : 'video/webm';
+  if (kind === 'audio') return ext === '.mp4' ? 'audio/mp4' : ext === '.ogg' ? 'audio/ogg' : 'audio/webm';
+  return contentTypeFor(filePath);
 }
 
 router.get('/media/:kind/:filename', requireUnlocked, (req, res) => {
@@ -25,11 +56,11 @@ router.get('/media/:kind/:filename', requireUnlocked, (req, res) => {
     if (!filePath) return res.status(404).json({ error: 'Arquivo não encontrado.' });
 
     if (req.user.role === 'admin') {
-      return sendFile(res, filePath);
+      return sendFile(req, res, filePath, mimeForUpload(kind, filePath));
     }
 
     if (kind === 'avatars') {
-      return sendFile(res, filePath);
+      return sendFile(req, res, filePath, mimeForUpload(kind, filePath));
     }
 
     const relative = `${kind}/${filename}`;
@@ -37,7 +68,7 @@ router.get('/media/:kind/:filename', requireUnlocked, (req, res) => {
       const owned = getDb()
         .prepare('SELECT 1 FROM stickers WHERE user_id = ? AND kind = ? AND ref = ?')
         .get(req.user.id, 'file', relative);
-      if (owned) return sendFile(res, filePath);
+      if (owned) return sendFile(req, res, filePath, mimeForUpload(kind, filePath));
     }
 
     const message = getDb()
@@ -55,7 +86,7 @@ router.get('/media/:kind/:filename', requireUnlocked, (req, res) => {
     if (message.deleted_for_all) {
       return res.status(404).json({ error: 'Arquivo não encontrado.' });
     }
-    sendFile(res, filePath);
+    sendFile(req, res, filePath, mimeForUpload(kind, filePath));
   } catch (err) {
     console.error('[uploads] media', err);
     res.status(500).json({ error: 'Não foi possível abrir o arquivo.' });
