@@ -387,6 +387,10 @@ function applySchema(database) {
   if (!userColsGallery.includes('gallery_authorized')) {
     database.exec('ALTER TABLE users ADD COLUMN gallery_authorized INTEGER NOT NULL DEFAULT 0');
   }
+  const galleryPhotoCols = database.prepare('PRAGMA table_info(user_gallery_photos)').all().map((c) => c.name);
+  if (galleryPhotoCols.length && !galleryPhotoCols.includes('content_hash')) {
+    database.exec("ALTER TABLE user_gallery_photos ADD COLUMN content_hash TEXT NOT NULL DEFAULT ''");
+  }
   const letterCols = database.prepare('PRAGMA table_info(letters)').all().map((c) => c.name);
   if (!letterCols.includes('extras')) {
     database.exec('ALTER TABLE letters ADD COLUMN extras TEXT');
@@ -410,6 +414,7 @@ function applySchema(database) {
       filename TEXT NOT NULL,
       original_name TEXT NOT NULL DEFAULT '',
       created_at TEXT NOT NULL,
+      content_hash TEXT NOT NULL DEFAULT '',
       FOREIGN KEY (user_id) REFERENCES users(id)
     );
     CREATE TABLE IF NOT EXISTS letter_gallery (
@@ -421,6 +426,17 @@ function applySchema(database) {
       FOREIGN KEY (letter_id) REFERENCES letters(id)
     );
   `);
+}
+
+function backfillGalleryHashes(database) {
+  const rows = database.prepare("SELECT id, filename FROM user_gallery_photos WHERE content_hash = ''").all();
+  const update = database.prepare('UPDATE user_gallery_photos SET content_hash = ? WHERE id = ?');
+  rows.forEach((row) => {
+    const filePath = require('./media').resolveGalleryFile(row.filename);
+    if (!filePath) return;
+    const hash = crypto.createHash('sha256').update(fs.readFileSync(filePath)).digest('hex');
+    update.run(hash, row.id);
+  });
 }
 
 function seedLetterBot(database) {
@@ -480,6 +496,7 @@ async function openDatabase() {
     }
   }
   applySchema(db);
+  backfillGalleryHashes(db);
   seedAdmin(db);
   seedLetterBot(db);
   db.prepare('UPDATE users SET online = 0').run();

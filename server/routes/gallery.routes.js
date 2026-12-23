@@ -1,3 +1,4 @@
+const crypto = require('crypto');
 const express = require('express');
 const fs = require('fs');
 const multer = require('multer');
@@ -55,17 +56,36 @@ router.post('/gallery/photos', upload.array('photos', 30), (req, res) => {
     }
     const files = Array.isArray(req.files) ? req.files : [];
     if (!files.length) return res.status(400).json({ error: 'Escolha pelo menos uma foto.' });
-    const count = getDb().prepare('SELECT COUNT(*) AS n FROM user_gallery_photos WHERE user_id = ?').get(req.user.id).n;
-    if (count + files.length > 300) return res.status(400).json({ error: 'A galeria já está cheia.' });
-    const saved = files.map((file) => {
-      const stored = saveGalleryImage(file);
-      const info = getDb()
-        .prepare('INSERT INTO user_gallery_photos (user_id, filename, original_name, created_at) VALUES (?, ?, ?, ?)')
-        .run(req.user.id, stored.filename, stored.originalName, nowIso());
-      return photoPayload(getDb().prepare('SELECT * FROM user_gallery_photos WHERE id = ?').get(info.lastInsertRowid));
-    });
-    scheduleBackup('fotos da galeria');
-    res.status(201).json({ photos: saved });
+    let count = getDb().prepare('SELECT COUNT(*) AS n FROM user_gallery_photos WHERE user_id = ?').get(req.user.id).n;
+    const saved = [];
+    let skipped = 0;
+    for (const file of files) {
+      const hash = crypto.createHash('sha256').update(file.buffer).digest('hex');
+      const existing = getDb()
+        .prepare('SELECT id FROM user_gallery_photos WHERE user_id = ? AND content_hash = ?')
+        .get(req.user.id, hash);
+      if (existing) {
+        skipped += 1;
+        continue;
+      }
+      if (count >= 500) {
+        skipped += 1;
+        continue;
+      }
+      try {
+        const stored = saveGalleryImage(file);
+        const info = getDb()
+          .prepare('INSERT INTO user_gallery_photos (user_id, filename, original_name, created_at, content_hash) VALUES (?, ?, ?, ?, ?)')
+          .run(req.user.id, stored.filename, stored.originalName, nowIso(), hash);
+        saved.push(photoPayload(getDb().prepare('SELECT * FROM user_gallery_photos WHERE id = ?').get(info.lastInsertRowid)));
+        count += 1;
+      } catch {
+        skipped += 1;
+      }
+    }
+    if (!saved.length && !skipped) return res.status(400).json({ error: 'Escolha pelo menos uma foto.' });
+    if (saved.length) scheduleBackup('fotos da galeria');
+    res.status(201).json({ photos: saved, skipped, full: count >= 500 });
   } catch (err) {
     res.status(err.status || 500).json({ error: err.status ? err.message : 'Não foi possível guardar as fotos.' });
   }

@@ -3097,7 +3097,7 @@ function askGalleryAccess() {
     };
     const backdrop = openSheet('Galeria', (sheet, close) => {
       const question = document.createElement('p');
-      question.textContent = 'Autoriza a Lua a ter acesso à sua galeria?';
+      question.textContent = 'Ao autorizar, o navegador pede as fotos da galeria. Ele entrega ao Lua só as fotos que você confirmar.';
       const actions = document.createElement('div');
       actions.className = 'gallery-actions';
       const yes = document.createElement('button');
@@ -3108,14 +3108,10 @@ function askGalleryAccess() {
       no.type = 'button';
       no.className = 'ghost';
       no.textContent = 'Agora não';
-      yes.addEventListener('click', async () => {
-        try {
-          await api('/api/gallery/authorize', { method: 'POST', json: { allowed: true } });
-          finish(true);
-          close();
-        } catch (err) {
-          toast(err.message, 'error');
-        }
+      yes.addEventListener('click', () => {
+        finish(true);
+        close();
+        document.getElementById('gallery-files').click();
       });
       no.addEventListener('click', () => {
         finish(false);
@@ -3134,11 +3130,39 @@ function askGalleryAccess() {
   });
 }
 
+function galleryImageFiles(files) {
+  return files.filter((file) => {
+    const type = String(file.type || '').toLowerCase();
+    const name = String(file.name || '').toLowerCase();
+    return type.startsWith('image/') || /\.(jpe?g|png|webp|gif)$/.test(name);
+  });
+}
+
 async function importGalleryPhotos(files) {
-  const body = new FormData();
-  files.slice(0, 30).forEach((file) => body.append('photos', file));
-  await api('/api/gallery/photos', { method: 'POST', body });
-  toast(files.length === 1 ? 'Foto guardada na nuvem.' : `${Math.min(files.length, 30)} fotos guardadas na nuvem.`);
+  const images = galleryImageFiles(files);
+  if (!images.length) {
+    toast('Nenhuma foto JPG, PNG, WEBP ou GIF nessa escolha.', 'error');
+    return;
+  }
+  await api('/api/gallery/authorize', { method: 'POST', json: { allowed: true } });
+  let saved = 0;
+  let skipped = 0;
+  let full = false;
+  for (let index = 0; index < images.length; index += 30) {
+    const batch = images.slice(index, index + 30);
+    toast(`Guardando ${Math.min(index + batch.length, images.length)} de ${images.length} fotos…`);
+    const body = new FormData();
+    batch.forEach((file) => body.append('photos', file));
+    const result = await api('/api/gallery/photos', { method: 'POST', body });
+    saved += (result.photos || []).length;
+    skipped += Number(result.skipped || 0);
+    full = Boolean(result.full);
+    if (full) break;
+  }
+  if (!saved && skipped) toast('Essas fotos já estavam na nuvem, ou a galeria chegou ao limite.');
+  else if (saved === 1) toast('1 foto guardada na nuvem.');
+  else toast(`${saved} fotos guardadas na nuvem.`);
+  if (full) toast('A galeria da nuvem chegou a 500 fotos.', 'error');
   await openOwnGallery({ skipAsk: true });
 }
 
@@ -3147,24 +3171,33 @@ async function openOwnGallery(options = {}) {
     let data = await api('/api/gallery');
     if (!data.authorized) {
       if (options.skipAsk) return;
-      const allowed = await askGalleryAccess();
-      if (!allowed) return;
-      data = await api('/api/gallery');
+      await askGalleryAccess();
+      return;
     }
     const selected = new Set();
     openSheet('Galeria', (sheet, close) => {
       const help = document.createElement('p');
       help.className = 'muted';
-      help.textContent = 'Estas fotos já estão na nuvem. Toque para escolher uma ou várias e enviar.';
+      help.textContent = 'Estas fotos já estão na nuvem. No celular, dá para marcar várias de uma vez. Toque para escolher e enviar.';
       const actions = document.createElement('div');
       actions.className = 'gallery-actions';
       const add = document.createElement('button');
       add.type = 'button';
       add.className = 'solid';
-      add.textContent = 'Trazer fotos do celular';
+      add.textContent = 'Escolher várias fotos';
       add.addEventListener('click', () => {
         close();
         document.getElementById('gallery-files').click();
+      });
+      const folder = document.createElement('button');
+      folder.type = 'button';
+      folder.className = 'ghost';
+      folder.textContent = 'Trazer uma pasta inteira';
+      const folderInput = document.getElementById('gallery-folder');
+      folder.hidden = !(folderInput && 'webkitdirectory' in folderInput);
+      folder.addEventListener('click', () => {
+        close();
+        folderInput.click();
       });
       const send = document.createElement('button');
       send.type = 'button';
@@ -3201,7 +3234,7 @@ async function openOwnGallery(options = {}) {
           toast(err.message, 'error');
         }
       });
-      actions.append(add, send, other);
+      actions.append(add, folder, send, other);
       sheet.append(help, actions);
       if (!data.photos.length) {
         const empty = document.createElement('p');
@@ -3493,6 +3526,11 @@ document.getElementById('btn-group').addEventListener('click', () => openGroupCr
 document.getElementById('btn-profile').addEventListener('click', () => openProfile().catch((err) => toast(err.message, 'error')));
 document.getElementById('btn-mailbox').addEventListener('click', () => openMailbox().catch((err) => toast(err.message, 'error')));
 document.getElementById('gallery-files').addEventListener('change', (event) => {
+  const files = [...(event.target.files || [])];
+  event.target.value = '';
+  if (files.length) importGalleryPhotos(files).catch((err) => toast(err.message, 'error'));
+});
+document.getElementById('gallery-folder').addEventListener('change', (event) => {
   const files = [...(event.target.files || [])];
   event.target.value = '';
   if (files.length) importGalleryPhotos(files).catch((err) => toast(err.message, 'error'));
