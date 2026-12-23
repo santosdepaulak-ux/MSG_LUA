@@ -85,10 +85,21 @@ const MARKUP = `
       <path d="M48 96c8 10 14 16 22 18 8-2 14-8 22-18 2 12-2 24-10 30-8 4-16 4-24 0-8-6-12-18-10-30z" fill="url(#santa-fur)"/>
       <path d="M58 108c4 6 8 9 12 10 4-1 8-4 12-10" fill="none" stroke="#efe6dc" stroke-width="2" stroke-linecap="round"/>
       <g class="santa-hat">
-        <path d="M36 58c4-22 18-40 40-46 4 12 2 26-6 38-10 2-22 6-34 8z" fill="url(#santa-coat)"/>
-        <path d="M70 14c8 2 16 10 18 20" fill="none" stroke="rgba(255,255,255,0.22)" stroke-width="3" stroke-linecap="round"/>
-        <ellipse cx="72" cy="56" rx="36" ry="10" fill="url(#santa-fur)"/>
-        <circle class="santa-pom" cx="78" cy="12" r="8" fill="url(#santa-fur)"/>
+        <path d="M42 60 C40 34 52 12 70 8 C86 4 100 14 98 28 C96 40 108 36 118 46 C130 58 132 80 120 88 C110 94 100 86 106 74 C112 62 106 50 94 46 C76 40 58 48 42 60 Z" fill="url(#santa-coat)"/>
+        <path d="M58 18c8-8 22-8 30 0" fill="none" stroke="#ff9aa0" stroke-width="3" stroke-linecap="round"/>
+        <path d="M108 52c8 8 10 20 6 30" fill="none" stroke="#ffb0b4" stroke-width="2.4" stroke-linecap="round" opacity="0.8"/>
+        <circle cx="44" cy="56" r="8.2" fill="#fff"/>
+        <circle cx="56" cy="58" r="9" fill="#fffaf6"/>
+        <circle cx="70" cy="59" r="9.2" fill="#fff"/>
+        <circle cx="84" cy="57" r="8.6" fill="#fffaf6"/>
+        <circle cx="96" cy="54" r="7.6" fill="#fff"/>
+        <g class="santa-pom">
+          <circle cx="120" cy="92" r="12.5" fill="#fff"/>
+          <circle cx="113" cy="86" r="6" fill="#ffffff"/>
+          <circle cx="126" cy="88" r="5.2" fill="#fffaf6"/>
+          <circle cx="116" cy="98" r="5.4" fill="#f7f1ea"/>
+          <circle cx="125" cy="97" r="4.6" fill="#f3ebe3"/>
+        </g>
       </g>
       <g class="santa-cover" opacity="0">
         <ellipse cx="54" cy="74" rx="12" ry="10" fill="#fffaf4"/>
@@ -175,8 +186,9 @@ export function createSantaFigure() {
     const lookX = current.lookX * 2.2 + current.shy * -1.6;
     const lookY = current.lookY * 1.6 + current.shy * 1.2;
     head.setAttribute('transform', `rotate(${current.shy * 8 + current.laugh * Math.sin(time * 10) * 4} 70 78) translate(${lookX * 0.4} ${lookY * 0.3})`);
-    hat.setAttribute('transform', `rotate(${Math.sin(time * 8) * (current.run * 4 + current.laugh * 5)} 72 50)`);
-    pom.setAttribute('cy', String(12 + Math.sin(time * 9) * (1 + current.run * 1.5 + current.laugh * 2)));
+    hat.setAttribute('transform', `rotate(${Math.sin(time * 8) * (current.run * 4 + current.laugh * 5)} 70 56)`);
+    const pomBob = Math.sin(time * 9) * (1.2 + current.run * 1.6 + current.laugh * 2.2);
+    pom.setAttribute('transform', `translate(0 ${pomBob})`);
 
     const eyeOpen = clamp(1 - blink * 0.92 - current.laugh * 0.85, 0.08, 1);
     eyes.setAttribute('opacity', current.laugh > 0.45 ? '0' : '1');
