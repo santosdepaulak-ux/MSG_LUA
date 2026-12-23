@@ -142,7 +142,6 @@ async function boot() {
     connect();
     await revealPendingLetters();
     refreshMailboxCount().catch(() => {});
-    refreshGalleryCount().catch(() => {});
     await ensureNotificationPermission();
     const wanted = Number(new URLSearchParams(location.search).get('chat'));
     if (wanted) openChat(wanted);
@@ -3088,19 +3087,6 @@ async function stepChatSearch(direction) {
   await jumpToMessage(state.searchHits[state.searchIndex].id);
 }
 
-async function refreshGalleryCount() {
-  const label = document.getElementById('gallery-count');
-  if (!label) return;
-  try {
-    const data = await api('/api/gallery');
-    if (!data.authorized) label.textContent = 'Toque para autorizar';
-    else if (!data.photos.length) label.textContent = 'Nenhuma foto ainda';
-    else label.textContent = data.photos.length === 1 ? '1 foto' : `${data.photos.length} fotos`;
-  } catch {
-    label.textContent = 'Suas fotos';
-  }
-}
-
 function askGalleryAccess() {
   return new Promise((resolve) => {
     let decided = false;
@@ -3152,8 +3138,7 @@ async function importGalleryPhotos(files) {
   const body = new FormData();
   files.slice(0, 30).forEach((file) => body.append('photos', file));
   await api('/api/gallery/photos', { method: 'POST', body });
-  toast(files.length === 1 ? 'Foto guardada na galeria.' : `${Math.min(files.length, 30)} fotos guardadas na galeria.`);
-  refreshGalleryCount().catch(() => {});
+  toast(files.length === 1 ? 'Foto guardada na nuvem.' : `${Math.min(files.length, 30)} fotos guardadas na nuvem.`);
   await openOwnGallery({ skipAsk: true });
 }
 
@@ -3170,13 +3155,13 @@ async function openOwnGallery(options = {}) {
     openSheet('Galeria', (sheet, close) => {
       const help = document.createElement('p');
       help.className = 'muted';
-      help.textContent = 'Toque nas fotos para escolher uma ou várias.';
+      help.textContent = 'Estas fotos já estão na nuvem. Toque para escolher uma ou várias e enviar.';
       const actions = document.createElement('div');
       actions.className = 'gallery-actions';
       const add = document.createElement('button');
       add.type = 'button';
       add.className = 'solid';
-      add.textContent = 'Adicionar fotos';
+      add.textContent = 'Trazer fotos do celular';
       add.addEventListener('click', () => {
         close();
         document.getElementById('gallery-files').click();
@@ -3186,6 +3171,15 @@ async function openOwnGallery(options = {}) {
       send.className = 'ghost';
       send.textContent = 'Enviar';
       send.hidden = !state.activeId;
+      const other = document.createElement('button');
+      other.type = 'button';
+      other.className = 'ghost';
+      other.textContent = 'Vídeo ou arquivo';
+      other.hidden = !state.activeId;
+      other.addEventListener('click', () => {
+        close();
+        document.getElementById('file-image').click();
+      });
       send.addEventListener('click', async () => {
         if (!selected.size) {
           toast('Escolha pelo menos uma foto.', 'error');
@@ -3207,12 +3201,12 @@ async function openOwnGallery(options = {}) {
           toast(err.message, 'error');
         }
       });
-      actions.append(add, send);
+      actions.append(add, send, other);
       sheet.append(help, actions);
       if (!data.photos.length) {
         const empty = document.createElement('p');
         empty.className = 'gallery-empty';
-        empty.textContent = 'Nenhuma foto na galeria ainda.';
+        empty.textContent = 'Nenhuma foto na nuvem ainda. O celular só entrega as fotos depois que você as escolhe no seletor.';
         sheet.appendChild(empty);
         return;
       }
@@ -3246,7 +3240,6 @@ async function openOwnGallery(options = {}) {
       });
       sheet.appendChild(grid);
     });
-    refreshGalleryCount().catch(() => {});
   } catch (err) {
     toast(err.message, 'error');
   }
@@ -3499,7 +3492,6 @@ document.getElementById('btn-new').addEventListener('click', () => openDirectory
 document.getElementById('btn-group').addEventListener('click', () => openGroupCreator().catch((err) => toast(err.message, 'error')));
 document.getElementById('btn-profile').addEventListener('click', () => openProfile().catch((err) => toast(err.message, 'error')));
 document.getElementById('btn-mailbox').addEventListener('click', () => openMailbox().catch((err) => toast(err.message, 'error')));
-document.getElementById('btn-own-gallery').addEventListener('click', () => openOwnGallery().catch((err) => toast(err.message, 'error')));
 document.getElementById('gallery-files').addEventListener('change', (event) => {
   const files = [...(event.target.files || [])];
   event.target.value = '';
@@ -3532,7 +3524,6 @@ async function lockFromButton() {
     playUnlockBloom();
     await revealPendingLetters();
     refreshMailboxCount().catch(() => {});
-    refreshGalleryCount().catch(() => {});
   } catch (err) {
     toast(err.message, 'error');
   }
@@ -3967,28 +3958,7 @@ function openChatOptions() {
 document.getElementById('btn-chat-more').addEventListener('click', () => openChatOptions());
 document.getElementById('btn-attach').addEventListener('click', () => {
   if (!state.activeId) return;
-  openSheet('Enviar', (sheet, close) => {
-    const actions = document.createElement('div');
-    actions.className = 'gallery-actions';
-    const gallery = document.createElement('button');
-    gallery.type = 'button';
-    gallery.className = 'solid';
-    gallery.textContent = 'Galeria';
-    gallery.addEventListener('click', () => {
-      close();
-      openOwnGallery().catch((err) => toast(err.message, 'error'));
-    });
-    const files = document.createElement('button');
-    files.type = 'button';
-    files.className = 'ghost';
-    files.textContent = 'Foto, vídeo ou arquivo';
-    files.addEventListener('click', () => {
-      close();
-      document.getElementById('file-image').click();
-    });
-    actions.append(gallery, files);
-    sheet.appendChild(actions);
-  });
+  openOwnGallery().catch((err) => toast(err.message, 'error'));
 });
 document.getElementById('file-image').addEventListener('change', (event) => {
   const files = [...(event.target.files || [])];
