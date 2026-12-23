@@ -310,7 +310,7 @@ async function ensureStage() {
 async function waitUntil(check, timeout) {
   const start = performance.now();
   while (!check()) {
-    if (performance.now() - start > timeout) return false;
+    if (interrupted() || performance.now() - start > timeout) return false;
     await sleep(40);
   }
   return true;
@@ -321,6 +321,11 @@ async function typeLine(bubble, text) {
   bubble.classList.add('is-on');
   stage.placeBubble();
   for (const char of text) {
+    if (interrupted()) {
+      const err = new Error('busy');
+      err.busy = true;
+      throw err;
+    }
     bubble.textContent += char;
     stage.placeBubble();
     await sleep(char === ' ' ? 18 : 28);
@@ -328,13 +333,23 @@ async function typeLine(bubble, text) {
 }
 
 function interrupted() {
-  return Boolean(document.querySelector('.gate') || document.querySelector('.letter-stage') || document.querySelector('.lua-mini-ritual'));
+  return Boolean(
+    document.hidden
+    || document.querySelector('.gate')
+    || document.querySelector('.letter-stage')
+    || document.querySelector('.lua-mini-ritual'),
+  );
 }
 
 async function playVisit(forced) {
   if (playing) return;
-  if (appBusy()) return;
+  if (appBusy()) {
+    pendingEntry = true;
+    scheduleEntry();
+    return;
+  }
   playing = true;
+  let finished = false;
   try {
     const view = await ensureStage();
     const spot = forced || pickSpot();
@@ -362,13 +377,17 @@ async function playVisit(forced) {
     view.santa.setPose({ crouch: 0.85, shy: 1, cover: 0.2, climb: 0, walk: 0, lookX: -0.4 });
     view.moveTo(spot.hide, reduced ? 180 : 110);
     await waitUntil(() => view.arrived(), 2500);
+    guard();
     await sleep(380);
+    guard();
 
     view.santa.setPose({ crouch: 0.2, shy: 0.7, blush: 1, cover: 0, climb: spot.kind === 'climb' || spot.kind === 'background' ? 1 : 0, walk: 0.7, lookX: 0.45 });
     view.moveTo(spot.stand, reduced ? 170 : 78);
     await waitUntil(() => view.arrived(), 5000);
+    guard();
     view.santa.setPose({ walk: 0, climb: 0, crouch: 0.15, shy: 1, blush: 1, lookX: 0.2 });
     await sleep(280);
+    guard();
     view.santa.setPose({ cover: 1, shy: 1, crouch: 0.28, blush: 1, lookX: -0.35 });
     await sleep(reduced ? 700 : 1500);
     guard();
@@ -385,17 +404,21 @@ async function playVisit(forced) {
     view.santa.setPose({ laugh: 1, shy: 0, blush: 0.55, lookX: 0.1, cover: 0 });
     playLaugh();
     await sleep(reduced ? 900 : 1700);
+    guard();
 
     view.santa.setPose({ laugh: 0, run: 1, lean: 0.18, lookX: spot.exit.x < spot.stand.x ? -0.5 : 0.5, blush: 0.3 });
     view.moveTo(spot.exit, reduced ? 220 : 210);
     await waitUntil(() => view.arrived(), 3500);
+    guard();
     view.hide();
+    finished = true;
   } catch (err) {
     if (!err || !err.busy) console.error('[santa]', err);
     else pendingEntry = true;
     if (stage) stage.hide();
   } finally {
     playing = false;
+    if (finished && !interrupted()) pendingEntry = false;
     if (pendingEntry) scheduleEntry();
   }
 }
@@ -427,12 +450,20 @@ export function startSantaVisits() {
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) {
       hiddenAt = Date.now();
+      if (playing) pendingEntry = true;
       return;
     }
-    if (hiddenAt && Date.now() - hiddenAt > 8000) requestVisit();
+    if (hiddenAt) requestVisit();
     hiddenAt = 0;
   });
   window.addEventListener('pageshow', (event) => {
     if (event.persisted) requestVisit();
   });
+  let gateOpen = Boolean(document.querySelector('.gate'));
+  const gateWatch = new MutationObserver(() => {
+    const open = Boolean(document.querySelector('.gate'));
+    if (gateOpen && !open) requestVisit();
+    gateOpen = open;
+  });
+  gateWatch.observe(document.body, { childList: true });
 }
