@@ -1,0 +1,64 @@
+.santa-layer {
+  position: fixed;
+  inset: 0;
+  z-index: 86;
+  pointer-events: none;
+  overflow: hidden;
+}
+
+.santa-layer canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.santa-bubble {
+  position: fixed;
+  z-index: 87;
+  max-width: min(240px, calc(100vw - 24px));
+  padding: 10px 12px 11px;
+  border-radius: 16px 16px 16px 6px;
+  background: #fff7ea;
+  color: #3a2418;
+  border: 1px solid rgba(140, 42, 36, 0.18);
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.28);
+  font: 600 0.86rem/1.35 "Segoe UI", Inter, system-ui, sans-serif;
+  pointer-events: none;
+  opacity: 0;
+  transform: translateY(6px) scale(0.96);
+  transition: opacity 180ms ease, transform 180ms ease;
+}
+
+.santa-bubble.is-on {
+  opacity: 1;
+  transform: none;
+}
+
+.santa-bubble::after {
+  content: "";
+  position: absolute;
+  left: 14px;
+  bottom: -7px;
+  width: 12px;
+  height: 12px;
+  background: #fff7ea;
+  border-right: 1px solid rgba(140, 42, 36, 0.18);
+  border-bottom: 1px solid rgba(140, 42, 36, 0.18);
+  transform: rotate(45deg);
+}
+
+.santa-bubble.is-left::after {
+  left: auto;
+  right: 14px;
+}
+
+@media (max-width: 480px) {
+  .santa-bubble {
+    font-size: 0.8rem;
+    max-width: min(210px, calc(100vw - 20px));
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .santa-bubble { transition: none; }
+}

@@ -16,6 +16,7 @@ import { createCalls } from './calls.js';
 import { dismissLayer, dismissLayers, playAppEnter, playChatLeave, playLockVeil, playUnlockBloom } from './glow.js';
 import { playMoonHeart } from './ritual.js';
 import { showLetter, showPendingLetters, showSavedLetter, downloadLetterImage, drawLetterImage } from './letters.js';
+import { startSantaVisits } from './santa.js';
 
 const state = {
   me: null,
@@ -139,6 +140,7 @@ async function boot() {
     applyBubbleDensity(me.settings.bubbleDensity);
     renderMe();
     playAppEnter();
+    startSantaVisits();
     await refreshChats();
     connect();
     await revealPendingLetters();
