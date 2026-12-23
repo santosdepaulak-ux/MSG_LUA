@@ -202,7 +202,31 @@ function unreadCount(chatId, userId, lastReadAt) {
     .get(chatId, userId, lastReadAt, userId).n;
 }
 
+function ensureLetterChat(userId) {
+  const user = getUserById(userId);
+  if (!user || user.role !== 'user') return null;
+  const bot = getDb().prepare("SELECT id FROM users WHERE username = 'cartas'").get();
+  if (!bot) return null;
+  return ensureDirectChat(userId, bot.id);
+}
+
+function ensureLetterChatsForEveryone() {
+  const bot = getDb().prepare("SELECT id FROM users WHERE username = 'cartas'").get();
+  if (!bot) return;
+  getDb()
+    .prepare("SELECT id FROM users WHERE role = 'user'")
+    .all()
+    .forEach((user) => {
+      try {
+        ensureDirectChat(user.id, bot.id);
+      } catch (err) {
+        console.error('[cartas] não foi possível abrir a conversa', user.id, err.message);
+      }
+    });
+}
+
 function listChatsForUser(userId) {
+  ensureLetterChat(userId);
   const db = getDb();
   const rows = db
     .prepare(
@@ -281,7 +305,13 @@ function listChatsForUser(userId) {
       chat.peer.lastSeenAt = null;
     }
   });
-  chats.sort((a, b) => Number(b.chatPinned) - Number(a.chatPinned) || String(b.updatedAt).localeCompare(String(a.updatedAt)));
+  chats.sort((a, b) => {
+    const pinned = Number(b.chatPinned) - Number(a.chatPinned);
+    if (pinned) return pinned;
+    const cartas = Number(b.peer && b.peer.username === 'cartas') - Number(a.peer && a.peer.username === 'cartas');
+    if (cartas) return cartas;
+    return String(b.updatedAt).localeCompare(String(a.updatedAt));
+  });
   return chats;
 }
 
@@ -933,6 +963,8 @@ module.exports = {
   memberIds,
   chatMembersPublic,
   ensureDirectChat,
+  ensureLetterChat,
+  ensureLetterChatsForEveryone,
   createGroup,
   listChatsForUser,
   listMessages,

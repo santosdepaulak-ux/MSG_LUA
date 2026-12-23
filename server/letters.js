@@ -190,9 +190,12 @@ function sessionState(userId) {
   };
   if (step === 'customize' && session) {
     const recipient = chatService.getUserById(session.recipient_id);
+    const sender = chatService.getUserById(userId);
     state.style = session.style;
     state.styleLabel = STYLES[session.style] || 'Carta';
+    state.body = session.body || '';
     state.recipientName = recipient ? recipient.display_name : '';
+    state.senderName = sender ? sender.display_name : '';
     state.defaults = defaultExtras(userId, session.recipient_id, session.style);
   }
   return state;
@@ -423,7 +426,7 @@ function handleUserText(chatId, userId, content) {
     replies.push(
       botSay(
         chatId,
-        'Quer personalizar a carta? A assinatura e os outros detalhes são opcionais.\nToque em Preencher Automático para eu completar com o padrão, ou escreva preencher automático.'
+        'Quer personalizar a carta? A assinatura e os outros detalhes são opcionais.\nA prévia aparece no painel. Toque em Preencher Automático para completar com o padrão e depois em Enviar carta.'
       )
     );
     return { handled: true, replies, letter: null };
@@ -432,10 +435,10 @@ function handleUserText(chatId, userId, content) {
   if (session.step === 'customize') {
     const plain = lower.normalize('NFD').replace(/\p{M}/gu, '');
     if (plain === 'preencher automatico' || plain === 'automatico' || plain === 'padrao' || plain === 'padrão') {
-      const finished = finishLetter(chatId, userId, { auto: true });
-      return { handled: true, replies: finished.replies, letter: finished.letter };
+      replies.push(botSay(chatId, 'Toque em Preencher Automático no painel para ver a prévia. A carta só sai quando você tocar em Enviar carta.'));
+      return { handled: true, replies, letter: null };
     }
-    replies.push(botSay(chatId, 'Use o painel para personalizar, ou toque em Preencher Automático.'));
+    replies.push(botSay(chatId, 'Use o painel para personalizar e conferir a prévia antes de enviar.'));
     return { handled: true, replies, letter: null };
   }
 

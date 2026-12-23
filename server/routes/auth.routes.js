@@ -109,6 +109,7 @@ router.post('/register', authLimit, (req, res) => {
       ).run(info.lastInsertRowid, 'dark');
       return info.lastInsertRowid;
     });
+    require('../chat-service').ensureLetterChat(userId);
 
     const user = db.prepare('SELECT * FROM users WHERE id = ?').get(userId);
     const session = createSession(user, { userAgent: req.get('user-agent') });

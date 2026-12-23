@@ -15,7 +15,7 @@ import { EMOJI_PACK, EMOJI_CREDIT, lookupEmoji, emojiSrc } from './emoji-pack.js
 import { createCalls } from './calls.js';
 import { dismissLayer, dismissLayers, playAppEnter, playChatLeave, playLockVeil, playUnlockBloom } from './glow.js';
 import { playMoonHeart } from './ritual.js';
-import { showLetter, showPendingLetters, showSavedLetter, downloadLetterImage } from './letters.js';
+import { showLetter, showPendingLetters, showSavedLetter, downloadLetterImage, drawLetterImage } from './letters.js';
 
 const state = {
   me: null,
@@ -51,6 +51,7 @@ const state = {
   speech: null,
   speechText: '',
   hideLockTimer: null,
+  letterDraft: null,
 };
 const calls = createCalls({ toast });
 
@@ -229,7 +230,9 @@ function renderChatList() {
       preview.textContent = typingLabelFor(chat.id);
     } else {
       const prefix = chat.lastMessage && chat.lastMessage.senderId === state.me.id ? 'Você: ' : '';
-      preview.textContent = chat.lastMessage ? `${prefix}${chat.lastMessage.preview}` : 'Sem mensagens';
+      preview.textContent = chat.lastMessage
+        ? `${prefix}${chat.lastMessage.preview}`
+        : (chat.peer && chat.peer.username === 'cartas' ? 'Toque para escrever uma carta' : 'Sem mensagens');
     }
     meta.append(row, preview);
     const side = document.createElement('div');
@@ -958,15 +961,72 @@ function readLetterCustom(panel) {
   };
 }
 
+function previewExtras(panel, data, auto) {
+  const defaults = data.defaults || {};
+  if (auto) return { ...defaults };
+  const typed = readLetterCustom(panel);
+  return {
+    ...defaults,
+    ...typed,
+    title: typed.title || defaults.title,
+    greeting: typed.greeting || defaults.greeting,
+    signature: typed.signature || defaults.signature,
+    dateLine: typed.dateLine || defaults.dateLine,
+    showDate: typed.showDate,
+  };
+}
+
+function paintLetterPreview(panel, data, auto) {
+  const image = panel.querySelector('.letter-preview img');
+  if (!image) return;
+  image.src = drawLetterImage({
+    body: data.body || '',
+    style: data.style,
+    styleLabel: data.styleLabel,
+    extras: previewExtras(panel, data, auto),
+    sender: { displayName: data.senderName || '' },
+    recipient: { displayName: data.recipientName || '' },
+  });
+}
+
+function fillLetterDefaults(panel, data) {
+  const defaults = data.defaults || {};
+  Object.entries({
+    signature: defaults.signature,
+    greeting: defaults.greeting,
+    title: defaults.title,
+    dateLine: defaults.dateLine,
+    seal: defaults.seal,
+    showDate: 'sim',
+    ink: 'padrao',
+    frame: 'estilo',
+    font: 'classica',
+    align: 'esquerda',
+  }).forEach(([name, value]) => {
+    const field = panel.querySelector(`[name="${name}"]`);
+    if (field && value) field.value = value;
+  });
+  ['dedication', 'place', 'postscript'].forEach((name) => {
+    const field = panel.querySelector(`[name="${name}"]`);
+    if (field) field.value = '';
+  });
+}
+
 async function finishLetterFromPanel(auto) {
   if (!state.activeId || state.letterChoosing) return;
   const panel = document.getElementById('letter-people');
+  if (auto) {
+    fillLetterDefaults(panel, state.letterDraft || {});
+    paintLetterPreview(panel, state.letterDraft || {}, true);
+    toast('Prévia preenchida. Confira a carta e toque em Enviar carta.');
+    return;
+  }
   state.letterChoosing = true;
   try {
-    const payload = auto
-      ? { chatId: state.activeId, auto: true }
-      : { chatId: state.activeId, auto: false, extras: readLetterCustom(panel) };
-    await api('/api/letters/finish', { method: 'POST', json: payload });
+    await api('/api/letters/finish', {
+      method: 'POST',
+      json: { chatId: state.activeId, auto: false, extras: readLetterCustom(panel) },
+    });
     panel.dataset.step = '';
     await refreshChats();
     syncLetterPeople().catch(() => {});
@@ -979,6 +1039,7 @@ async function finishLetterFromPanel(auto) {
 
 function renderLetterCustom(panel, data) {
   const defaults = data.defaults || {};
+  state.letterDraft = data;
   panel.classList.remove('hidden');
   panel.dataset.step = 'customize';
   panel.replaceChildren();
@@ -986,7 +1047,12 @@ function renderLetterCustom(panel, data) {
   title.textContent = 'Personalizar carta';
   const help = document.createElement('p');
   help.className = 'muted';
-  help.textContent = 'Tudo é opcional. O que ficar em branco eu preencho sozinho.';
+  help.textContent = 'Confira a prévia antes de enviar. O que ficar em branco eu preencho sozinho.';
+  const preview = document.createElement('div');
+  preview.className = 'letter-preview';
+  const previewImage = document.createElement('img');
+  previewImage.alt = 'Prévia da carta';
+  preview.appendChild(previewImage);
   const form = document.createElement('div');
   form.className = 'letter-custom';
   form.append(
@@ -1017,7 +1083,11 @@ function renderLetterCustom(panel, data) {
   send.textContent = 'Enviar carta';
   send.addEventListener('click', () => finishLetterFromPanel(false));
   actions.append(auto, send);
-  panel.append(title, help, form, actions);
+  panel.append(title, help, preview, form, actions);
+  const refresh = () => paintLetterPreview(panel, data, false);
+  form.addEventListener('input', refresh);
+  form.addEventListener('change', refresh);
+  refresh();
 }
 
 async function saveLetterToGallery(letter) {

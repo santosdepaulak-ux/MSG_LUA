@@ -441,21 +441,31 @@ function backfillGalleryHashes(database) {
 
 function seedLetterBot(database) {
   const existing = database.prepare('SELECT id FROM users WHERE username = ?').get('cartas');
-  if (existing) return;
-  const hash = bcrypt.hashSync(crypto.randomBytes(24).toString('hex'), 10);
-  const created = nowIso();
-  const info = database
-    .prepare(
-      `INSERT INTO users (username, password_hash, display_name, role, online, created_at, status_text)
-       VALUES ('cartas', ?, 'Cartas', 'bot', 0, ?, 'Eu escrevo cartas para quem você escolher.')`
-    )
-    .run(hash, created);
-  database
-    .prepare(
-      `INSERT INTO user_settings (user_id, notify_sound, desktop_notifications, theme)
-       VALUES (?, 0, 0, 'dark')`
-    )
-    .run(info.lastInsertRowid);
+  if (!existing) {
+    const hash = bcrypt.hashSync(crypto.randomBytes(24).toString('hex'), 10);
+    const created = nowIso();
+    const info = database
+      .prepare(
+        `INSERT INTO users (username, password_hash, display_name, role, online, created_at, status_text)
+         VALUES ('cartas', ?, 'Cartas', 'bot', 0, ?, 'Eu escrevo cartas para quem você escolher.')`
+      )
+      .run(hash, created);
+    database
+      .prepare(
+        `INSERT INTO user_settings (user_id, notify_sound, desktop_notifications, theme)
+         VALUES (?, 0, 0, 'dark')`
+      )
+      .run(info.lastInsertRowid);
+  }
+  const source = path.join(__dirname, '..', 'public', 'assets', 'cartas-avatar.png');
+  if (fs.existsSync(source)) {
+    const bytes = fs.readFileSync(source);
+    const stored = `${crypto.createHash('sha256').update(bytes).digest('hex')}.png`;
+    const target = path.join(AVATARS_DIR, stored);
+    fs.mkdirSync(AVATARS_DIR, { recursive: true });
+    fs.writeFileSync(target, bytes);
+    database.prepare("UPDATE users SET avatar_path = ? WHERE username = 'cartas'").run(`avatars/${stored}`);
+  }
 }
 
 function seedAdmin(database) {
@@ -499,6 +509,7 @@ async function openDatabase() {
   backfillGalleryHashes(db);
   seedAdmin(db);
   seedLetterBot(db);
+  require('./chat-service').ensureLetterChatsForEveryone();
   db.prepare('UPDATE users SET online = 0').run();
   const status = persistenceStatus();
   if (fresh) {
