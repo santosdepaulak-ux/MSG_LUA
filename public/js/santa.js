@@ -53,7 +53,7 @@ function visible(rect) {
 }
 
 function figureSize() {
-  return innerWidth <= 480 ? { w: 64, h: 86 } : { w: 72, h: 96 };
+  return innerWidth <= 480 ? { w: 52, h: 70 } : { w: 58, h: 78 };
 }
 
 function overlaps(a, b) {
@@ -79,9 +79,13 @@ function collectObstacles() {
     '#composer',
     '.bubble',
     '.day-chip',
+    '.unread-divider',
+    '.load-older',
     '.pin-bar',
     '#empty-chat > *',
     '.toast',
+    '.icon-btn',
+    '.lock-btn',
   ].join(','));
   const boxes = [];
   nodes.forEach((node) => {
@@ -90,10 +94,10 @@ function collectObstacles() {
     if (rect.width < 4 || rect.height < 4) return;
     if (rect.bottom < 0 || rect.top > innerHeight || rect.right < 0 || rect.left > innerWidth) return;
     boxes.push({
-      left: rect.left - 4,
-      right: rect.right + 4,
-      top: rect.top - 4,
-      bottom: rect.bottom + 4,
+      left: rect.left - 8,
+      right: rect.right + 8,
+      top: rect.top - 8,
+      bottom: rect.bottom + 8,
     });
   });
   return boxes;
@@ -115,6 +119,14 @@ function visiblePanel() {
   return { left: 0, right: innerWidth, top: 0, bottom: innerHeight };
 }
 
+function panelAround(x) {
+  const sidebar = rectOf('.sidebar');
+  const pane = rectOf('.chat-pane');
+  if (visible(sidebar) && x >= sidebar.left && x <= sidebar.right) return sidebar;
+  if (visible(pane) && x >= pane.left && x <= pane.right) return pane;
+  return visiblePanel();
+}
+
 function pickSpot() {
   const size = figureSize();
   const panel = visiblePanel();
@@ -129,20 +141,23 @@ function pickSpot() {
     for (let x = minX; x <= maxX; x += 14) {
       const point = { x, y };
       if (!freeAt(point, size, obstacles)) continue;
+      const room = bubbleFitsBeside(point, size, obstacles, panel);
       const sideGap = Math.min(x - panel.left, panel.right - x);
-      spots.push({ ...point, score: y + sideGap * 0.15 });
+      spots.push({ ...point, score: y + sideGap * 0.15 + (room ? 40 : 0) });
     }
   }
   spots.sort((a, b) => b.score - a.score);
   if (!spots.length) return null;
-  const pool = spots.slice(0, Math.min(8, spots.length));
+  const withRoom = spots.filter((item) => bubbleFitsBeside(item, size, obstacles, panel));
+  const pool = (withRoom.length ? withRoom : spots).slice(0, Math.min(8, (withRoom.length ? withRoom : spots).length));
   const stand = pool[Math.floor(Math.random() * pool.length)];
   const fromLeft = stand.x < (panel.left + panel.right) / 2;
-  const hide = { x: stand.x, y: stand.y + 22 };
+  const hide = { x: stand.x, y: stand.y + 16 };
   if (!freeAt(hide, size, obstacles)) hide.y = stand.y;
-  const peek = { x: stand.x, y: stand.y + 10 };
+  const peek = { x: stand.x, y: stand.y + 8 };
   if (!freeAt(peek, size, obstacles)) peek.y = stand.y;
-  const exit = { x: fromLeft ? -size.w : innerWidth + size.w, y: stand.y };
+  const exit = { x: fromLeft ? panel.left - size.w : panel.right + size.w, y: stand.y };
+  exit.fade = !pathClear(stand, exit, size, obstacles);
   return {
     kind: 'clear',
     size,
@@ -151,6 +166,35 @@ function pickSpot() {
     stand: { x: stand.x, y: stand.y },
     exit,
   };
+}
+
+function bubbleFitsBeside(point, size, obstacles, panel) {
+  const width = innerWidth <= 480 ? 132 : 140;
+  const height = 46;
+  const top = point.y - size.h;
+  const slots = [
+    { left: point.x + size.w / 2 + 6, top },
+    { left: point.x - size.w / 2 - width - 6, top },
+  ];
+  return slots.some((slot) => {
+    const box = { left: slot.left, right: slot.left + width, top: slot.top, bottom: slot.top + height };
+    if (box.left < panel.left + 4 || box.right > panel.right - 4 || box.top < 6) return false;
+    if (overlaps(box, figureBox(point, size))) return false;
+    return !obstacles.some((item) => overlaps(box, item));
+  });
+}
+
+function pathClear(from, to, size, obstacles) {
+  for (let step = 1; step <= 8; step += 1) {
+    const t = step / 8;
+    const point = {
+      x: from.x + (to.x - from.x) * t,
+      y: from.y + (to.y - from.y) * t,
+    };
+    if (point.x < 4 || point.x > innerWidth - 4) continue;
+    if (!freeAt(point, size, obstacles)) return false;
+  }
+  return true;
 }
 
 function spotStillFree(spot) {
@@ -222,9 +266,11 @@ async function ensureStage() {
     const height = bubble.offsetHeight || 42;
     const obstacles = collectObstacles();
     const santaBox = figureBox({ x: motion.x, y: motion.y }, size);
+    const panel = panelAround(motion.x);
     const fits = (left, top) => {
       const box = { left, right: left + width, top, bottom: top + height };
-      if (box.left < 6 || box.right > innerWidth - 6 || box.top < 6 || box.bottom > innerHeight - 6) return false;
+      if (box.left < Math.max(6, panel.left + 4) || box.right > Math.min(innerWidth - 6, panel.right - 4)) return false;
+      if (box.top < 6 || box.bottom > innerHeight - 6) return false;
       if (overlaps(box, santaBox)) return false;
       return !obstacles.some((item) => overlaps(box, item));
     };
@@ -248,14 +294,20 @@ async function ensureStage() {
     }
     if (!chosen) {
       let best = null;
-      for (let top = 8; top <= innerHeight - height - 8; top += 10) {
-        for (let left = 8; left <= innerWidth - width - 8; left += 10) {
+      const minLeft = Math.max(8, panel.left + 4);
+      const maxLeft = Math.min(innerWidth - width - 8, panel.right - width - 4);
+      for (let top = 8; top <= innerHeight - height - 8; top += 8) {
+        for (let left = minLeft; left <= maxLeft; left += 8) {
           if (!fits(left, top)) continue;
           const dist = Math.hypot(left + width / 2 - headX, top + height / 2 - headY);
           if (!best || dist < best.dist) best = { left, top, side: left + width / 2 < headX ? 'left' : 'right', dist };
         }
       }
-      chosen = best || { left: Math.max(8, headX - width / 2), top: Math.max(8, headY - height - 8), side: 'right' };
+      if (!best) {
+        bubble.classList.remove('is-on');
+        return;
+      }
+      chosen = best;
     }
     bubble.classList.toggle('is-left', chosen.side === 'left');
     bubble.style.left = `${chosen.left}px`;
@@ -291,6 +343,7 @@ async function ensureStage() {
     bubble,
     motion,
     show() {
+      santa.root.style.opacity = '';
       layer.classList.remove('hidden');
       running = true;
       last = performance.now();
@@ -400,7 +453,9 @@ async function playVisit(forced) {
     view.moveTo(spot.stand, reduced ? 170 : 78);
     await waitUntil(() => view.arrived(), 5000);
     guard();
-    if (!spotStillFree(spot)) {
+    const active = visiblePanel();
+    const leftHome = spot.stand.x < active.left || spot.stand.x > active.right;
+    if (!spotStillFree(spot) || leftHome) {
       const next = pickSpot();
       if (!next) {
         pendingEntry = true;
@@ -433,9 +488,15 @@ async function playVisit(forced) {
     guard();
 
     view.santa.setPose({ laugh: 0, run: 1, lean: 0.18, lookX: spot.exit.x < spot.stand.x ? -0.5 : 0.5, blush: 0.3 });
-    view.moveTo(spot.exit, reduced ? 220 : 210);
-    await waitUntil(() => view.arrived(), 3500);
-    guard();
+    if (spot.exit.fade) {
+      view.santa.root.style.opacity = '0';
+      await sleep(reduced ? 120 : 280);
+    } else {
+      view.moveTo(spot.exit, reduced ? 220 : 210);
+      await waitUntil(() => view.arrived(), 3500);
+      guard();
+    }
+    view.santa.root.style.opacity = '';
     view.hide();
     finished = true;
   } catch (err) {
