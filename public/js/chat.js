@@ -142,6 +142,7 @@ async function boot() {
     connect();
     await revealPendingLetters();
     refreshMailboxCount().catch(() => {});
+    refreshGalleryCount().catch(() => {});
     await ensureNotificationPermission();
     const wanted = Number(new URLSearchParams(location.search).get('chat'));
     if (wanted) openChat(wanted);
@@ -3087,6 +3088,170 @@ async function stepChatSearch(direction) {
   await jumpToMessage(state.searchHits[state.searchIndex].id);
 }
 
+async function refreshGalleryCount() {
+  const label = document.getElementById('gallery-count');
+  if (!label) return;
+  try {
+    const data = await api('/api/gallery');
+    if (!data.authorized) label.textContent = 'Toque para autorizar';
+    else if (!data.photos.length) label.textContent = 'Nenhuma foto ainda';
+    else label.textContent = data.photos.length === 1 ? '1 foto' : `${data.photos.length} fotos`;
+  } catch {
+    label.textContent = 'Suas fotos';
+  }
+}
+
+function askGalleryAccess() {
+  return new Promise((resolve) => {
+    let decided = false;
+    const finish = (value) => {
+      if (decided) return;
+      decided = true;
+      resolve(value);
+    };
+    const backdrop = openSheet('Galeria', (sheet, close) => {
+      const question = document.createElement('p');
+      question.textContent = 'Autoriza a Lua a ter acesso à sua galeria?';
+      const actions = document.createElement('div');
+      actions.className = 'gallery-actions';
+      const yes = document.createElement('button');
+      yes.type = 'button';
+      yes.className = 'solid';
+      yes.textContent = 'Autorizar';
+      const no = document.createElement('button');
+      no.type = 'button';
+      no.className = 'ghost';
+      no.textContent = 'Agora não';
+      yes.addEventListener('click', async () => {
+        try {
+          await api('/api/gallery/authorize', { method: 'POST', json: { allowed: true } });
+          finish(true);
+          close();
+        } catch (err) {
+          toast(err.message, 'error');
+        }
+      });
+      no.addEventListener('click', () => {
+        finish(false);
+        close();
+      });
+      actions.append(yes, no);
+      sheet.append(question, actions);
+    });
+    const observer = new MutationObserver(() => {
+      if (!document.body.contains(backdrop)) {
+        observer.disconnect();
+        finish(false);
+      }
+    });
+    observer.observe(document.body, { childList: true });
+  });
+}
+
+async function importGalleryPhotos(files) {
+  const body = new FormData();
+  files.slice(0, 30).forEach((file) => body.append('photos', file));
+  await api('/api/gallery/photos', { method: 'POST', body });
+  toast(files.length === 1 ? 'Foto guardada na galeria.' : `${Math.min(files.length, 30)} fotos guardadas na galeria.`);
+  refreshGalleryCount().catch(() => {});
+  await openOwnGallery({ skipAsk: true });
+}
+
+async function openOwnGallery(options = {}) {
+  try {
+    let data = await api('/api/gallery');
+    if (!data.authorized) {
+      if (options.skipAsk) return;
+      const allowed = await askGalleryAccess();
+      if (!allowed) return;
+      data = await api('/api/gallery');
+    }
+    const selected = new Set();
+    openSheet('Galeria', (sheet, close) => {
+      const help = document.createElement('p');
+      help.className = 'muted';
+      help.textContent = 'Toque nas fotos para escolher uma ou várias.';
+      const actions = document.createElement('div');
+      actions.className = 'gallery-actions';
+      const add = document.createElement('button');
+      add.type = 'button';
+      add.className = 'solid';
+      add.textContent = 'Adicionar fotos';
+      add.addEventListener('click', () => {
+        close();
+        document.getElementById('gallery-files').click();
+      });
+      const send = document.createElement('button');
+      send.type = 'button';
+      send.className = 'ghost';
+      send.textContent = 'Enviar';
+      send.hidden = !state.activeId;
+      send.addEventListener('click', async () => {
+        if (!selected.size) {
+          toast('Escolha pelo menos uma foto.', 'error');
+          return;
+        }
+        try {
+          const sent = await api('/api/gallery/send', {
+            method: 'POST',
+            json: { chatId: state.activeId, photoIds: [...selected] },
+          });
+          (sent.messages || []).forEach((message) => {
+            if (state.activeId === message.chatId) state.messages.push(message);
+          });
+          renderMessages(true);
+          close();
+          await refreshChats();
+          toast(selected.size === 1 ? 'Foto enviada.' : 'Fotos enviadas.');
+        } catch (err) {
+          toast(err.message, 'error');
+        }
+      });
+      actions.append(add, send);
+      sheet.append(help, actions);
+      if (!data.photos.length) {
+        const empty = document.createElement('p');
+        empty.className = 'gallery-empty';
+        empty.textContent = 'Nenhuma foto na galeria ainda.';
+        sheet.appendChild(empty);
+        return;
+      }
+      const grid = document.createElement('div');
+      grid.className = 'gallery-grid';
+      data.photos.forEach((photo) => {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'gallery-item gallery-pick';
+        const img = document.createElement('img');
+        img.src = photo.url;
+        img.alt = photo.originalName || 'Foto';
+        img.loading = 'lazy';
+        button.appendChild(img);
+        button.addEventListener('click', () => {
+          if (selected.has(photo.id)) selected.delete(photo.id);
+          else selected.add(photo.id);
+          button.classList.toggle('is-selected', selected.has(photo.id));
+          const mark = button.querySelector('.pick-mark');
+          if (selected.has(photo.id) && !mark) {
+            const badge = document.createElement('span');
+            badge.className = 'pick-mark';
+            badge.textContent = '✓';
+            button.appendChild(badge);
+          } else if (!selected.has(photo.id) && mark) {
+            mark.remove();
+          }
+          send.textContent = selected.size ? `Enviar ${selected.size}` : 'Enviar';
+        });
+        grid.appendChild(button);
+      });
+      sheet.appendChild(grid);
+    });
+    refreshGalleryCount().catch(() => {});
+  } catch (err) {
+    toast(err.message, 'error');
+  }
+}
+
 async function openGallery() {
   if (!state.activeId) return;
   try {
@@ -3334,6 +3499,12 @@ document.getElementById('btn-new').addEventListener('click', () => openDirectory
 document.getElementById('btn-group').addEventListener('click', () => openGroupCreator().catch((err) => toast(err.message, 'error')));
 document.getElementById('btn-profile').addEventListener('click', () => openProfile().catch((err) => toast(err.message, 'error')));
 document.getElementById('btn-mailbox').addEventListener('click', () => openMailbox().catch((err) => toast(err.message, 'error')));
+document.getElementById('btn-own-gallery').addEventListener('click', () => openOwnGallery().catch((err) => toast(err.message, 'error')));
+document.getElementById('gallery-files').addEventListener('change', (event) => {
+  const files = [...(event.target.files || [])];
+  event.target.value = '';
+  if (files.length) importGalleryPhotos(files).catch((err) => toast(err.message, 'error'));
+});
 
 async function lockFromButton() {
   await playLockVeil();
@@ -3361,6 +3532,7 @@ async function lockFromButton() {
     playUnlockBloom();
     await revealPendingLetters();
     refreshMailboxCount().catch(() => {});
+    refreshGalleryCount().catch(() => {});
   } catch (err) {
     toast(err.message, 'error');
   }
@@ -3795,7 +3967,28 @@ function openChatOptions() {
 document.getElementById('btn-chat-more').addEventListener('click', () => openChatOptions());
 document.getElementById('btn-attach').addEventListener('click', () => {
   if (!state.activeId) return;
-  document.getElementById('file-image').click();
+  openSheet('Enviar', (sheet, close) => {
+    const actions = document.createElement('div');
+    actions.className = 'gallery-actions';
+    const gallery = document.createElement('button');
+    gallery.type = 'button';
+    gallery.className = 'solid';
+    gallery.textContent = 'Galeria';
+    gallery.addEventListener('click', () => {
+      close();
+      openOwnGallery().catch((err) => toast(err.message, 'error'));
+    });
+    const files = document.createElement('button');
+    files.type = 'button';
+    files.className = 'ghost';
+    files.textContent = 'Foto, vídeo ou arquivo';
+    files.addEventListener('click', () => {
+      close();
+      document.getElementById('file-image').click();
+    });
+    actions.append(gallery, files);
+    sheet.appendChild(actions);
+  });
 });
 document.getElementById('file-image').addEventListener('change', (event) => {
   const files = [...(event.target.files || [])];

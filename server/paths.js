@@ -27,6 +27,7 @@ const VIDEOS_DIR = path.join(UPLOADS_DIR, 'videos');
 const AVATARS_DIR = path.join(UPLOADS_DIR, 'avatars');
 const STICKERS_DIR = path.join(UPLOADS_DIR, 'stickers');
 const FILES_DIR = path.join(UPLOADS_DIR, 'files');
+const GALLERY_DIR = path.join(UPLOADS_DIR, 'gallery');
 const VIZ_UNIC_DIR = process.env.VIZ_UNIC_DIR
   ? path.resolve(process.env.VIZ_UNIC_DIR)
   : (VOLUME_ROOT ? path.join(VOLUME_ROOT, 'viz_unic') : path.join(ROOT, 'viz_unic'));
@@ -56,6 +57,7 @@ module.exports = {
   AVATARS_DIR,
   STICKERS_DIR,
   FILES_DIR,
+  GALLERY_DIR,
   VIZ_UNIC_DIR,
   PUBLIC_DIR,
   persistenceStatus,

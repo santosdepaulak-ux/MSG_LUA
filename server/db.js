@@ -15,6 +15,7 @@ const {
   STICKERS_DIR,
   VIDEOS_DIR,
   FILES_DIR,
+  GALLERY_DIR,
   VIZ_UNIC_DIR,
   persistenceStatus,
 } = require('./paths');
@@ -37,6 +38,7 @@ function ensureFolders() {
     STICKERS_DIR,
     VIDEOS_DIR,
     FILES_DIR,
+    GALLERY_DIR,
     VIZ_UNIC_DIR,
   ].forEach(ensureDir);
 }
@@ -381,6 +383,10 @@ function applySchema(database) {
       FOREIGN KEY (user_id) REFERENCES users(id)
     );
   `);
+  const userColsGallery = database.prepare('PRAGMA table_info(users)').all().map((c) => c.name);
+  if (!userColsGallery.includes('gallery_authorized')) {
+    database.exec('ALTER TABLE users ADD COLUMN gallery_authorized INTEGER NOT NULL DEFAULT 0');
+  }
   const letterCols = database.prepare('PRAGMA table_info(letters)').all().map((c) => c.name);
   if (!letterCols.includes('extras')) {
     database.exec('ALTER TABLE letters ADD COLUMN extras TEXT');
@@ -397,6 +403,14 @@ function applySchema(database) {
       PRIMARY KEY (user_id, letter_id),
       FOREIGN KEY (user_id) REFERENCES users(id),
       FOREIGN KEY (letter_id) REFERENCES letters(id)
+    );
+    CREATE TABLE IF NOT EXISTS user_gallery_photos (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      user_id INTEGER NOT NULL,
+      filename TEXT NOT NULL,
+      original_name TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL,
+      FOREIGN KEY (user_id) REFERENCES users(id)
     );
     CREATE TABLE IF NOT EXISTS letter_gallery (
       user_id INTEGER NOT NULL,

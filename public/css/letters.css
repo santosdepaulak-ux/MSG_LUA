@@ -137,6 +137,36 @@
   animation: letter-image-in 0.45s ease both;
 }
 
+.gallery-pick {
+  position: relative;
+}
+
+.gallery-pick.is-selected {
+  outline: 3px solid #7dffc2;
+  outline-offset: -3px;
+}
+
+.gallery-pick .pick-mark {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: #1f8f62;
+  color: white;
+  display: grid;
+  place-items: center;
+  font-size: 0.75rem;
+}
+
+.gallery-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 8px 0;
+}
+
 .mailbox-entry {
   display: flex;
   align-items: center;

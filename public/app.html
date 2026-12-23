@@ -10,16 +10,16 @@
   <link rel="icon" href="/assets/logo.png" />
   <link rel="apple-touch-icon" href="/assets/apple-touch-icon.png" />
   <link rel="manifest" href="/manifest.webmanifest" />
-  <link rel="stylesheet" href="/css/tema.css?v=lua10" />
-  <link rel="stylesheet" href="/css/app.css?v=lua10" />
-  <link rel="stylesheet" href="/css/moments.css?v=lua10" />
-  <link rel="stylesheet" href="/css/motion.css?v=lua10" />
-  <link rel="stylesheet" href="/css/reveal.css?v=lua10" />
-  <link rel="stylesheet" href="/css/lume.css?v=lua10" />
-  <link rel="stylesheet" href="/css/emoji.css?v=lua10" />
-  <link rel="stylesheet" href="/css/extras.css?v=lua10" />
-  <link rel="stylesheet" href="/css/glow.css?v=lua10" />
-  <link rel="stylesheet" href="/css/letters.css?v=lua10" />
+  <link rel="stylesheet" href="/css/tema.css?v=lua11" />
+  <link rel="stylesheet" href="/css/app.css?v=lua11" />
+  <link rel="stylesheet" href="/css/moments.css?v=lua11" />
+  <link rel="stylesheet" href="/css/motion.css?v=lua11" />
+  <link rel="stylesheet" href="/css/reveal.css?v=lua11" />
+  <link rel="stylesheet" href="/css/lume.css?v=lua11" />
+  <link rel="stylesheet" href="/css/emoji.css?v=lua11" />
+  <link rel="stylesheet" href="/css/extras.css?v=lua11" />
+  <link rel="stylesheet" href="/css/glow.css?v=lua11" />
+  <link rel="stylesheet" href="/css/letters.css?v=lua11" />
 </head>
 <body>
   <div class="app-shell" id="shell">
@@ -52,6 +52,11 @@
         <span>Correio</span>
         <small id="mailbox-count">Cartas recebidas</small>
       </button>
+      <button type="button" class="mailbox-entry" id="btn-own-gallery">
+        <span>Galeria</span>
+        <small id="gallery-count">Suas fotos</small>
+      </button>
+      <input id="gallery-files" class="sr-only" type="file" accept="image/jpeg,image/png,image/webp,image/gif" multiple />
       <div class="folder-bar" id="folder-bar"></div>
       <div class="chat-list" id="chat-list">
         <div class="loading-block"><div class="spinner"></div></div>
@@ -154,6 +159,6 @@
 
   <div class="toast-stack" id="toasts"></div>
   <script src="/socket.io/socket.io.js"></script>
-  <script type="module" src="/js/chat.js?v=lua10"></script>
+  <script type="module" src="/js/chat.js?v=lua11"></script>
 </body>
 </html>

@@ -135,6 +135,26 @@ a { color: var(--accent); }
   border-radius: 10px;
   padding: 8px 10px;
 }
+.admin-gallery-sheet {
+  width: min(720px, 100%);
+  max-height: min(86vh, 760px);
+  overflow: auto;
+}
+
+.admin-gallery-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(120px, 1fr));
+  gap: 8px;
+}
+
+.admin-gallery-grid img {
+  width: 100%;
+  aspect-ratio: 1;
+  object-fit: cover;
+  border-radius: 12px;
+  background: var(--input);
+}
+
 .modal-backdrop {
   position: fixed;
   inset: 0;

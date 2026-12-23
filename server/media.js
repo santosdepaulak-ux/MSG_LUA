@@ -1,7 +1,7 @@
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
-const { IMAGES_DIR, AUDIO_DIR, VIDEOS_DIR, AVATARS_DIR, STICKERS_DIR, FILES_DIR, VIZ_UNIC_DIR } = require('./paths');
+const { IMAGES_DIR, AUDIO_DIR, VIDEOS_DIR, AVATARS_DIR, STICKERS_DIR, FILES_DIR, GALLERY_DIR, VIZ_UNIC_DIR } = require('./paths');
 const { safeStoredName } = require('./security');
 
 const IMAGE_TYPES = {
@@ -71,6 +71,39 @@ function saveImage(file) {
   const filename = randomName(IMAGE_TYPES[mime]);
   writeBuffer(IMAGES_DIR, filename, file.buffer);
   return { filename, mime, size: file.buffer.length, relative: `images/${filename}` };
+}
+
+function saveGalleryImage(file) {
+  if (!file || !file.buffer) throw httpError(400, 'Envie uma foto.');
+  if (file.buffer.length > MAX_IMAGE) throw httpError(400, 'A imagem ultrapassa 10 MB.');
+  const mime = sniffImage(file.buffer);
+  if (!mime || !IMAGE_TYPES[mime]) throw httpError(400, 'Formato de imagem não suportado.');
+  const filename = randomName(IMAGE_TYPES[mime]);
+  writeBuffer(GALLERY_DIR, filename, file.buffer);
+  return {
+    filename,
+    mime,
+    size: file.buffer.length,
+    originalName: sanitizeOriginal(file.originalname || 'foto'),
+  };
+}
+
+function copyGalleryToChat(filename) {
+  if (!safeStoredName(filename)) throw httpError(404, 'Foto não encontrada.');
+  const source = path.join(GALLERY_DIR, filename);
+  if (!fs.existsSync(source)) throw httpError(404, 'Foto não encontrada.');
+  const ext = path.extname(filename).slice(1) || 'jpg';
+  const stored = randomName(ext);
+  fs.copyFileSync(source, path.join(IMAGES_DIR, stored));
+  return `images/${stored}`;
+}
+
+function resolveGalleryFile(filename) {
+  if (!safeStoredName(filename)) return null;
+  const full = path.join(GALLERY_DIR, filename);
+  if (!full.startsWith(GALLERY_DIR + path.sep)) return null;
+  if (!fs.existsSync(full)) return null;
+  return full;
 }
 
 function saveSticker(file) {
@@ -231,6 +264,9 @@ module.exports = {
   MAX_VIDEO,
   MAX_FILE,
   saveImage,
+  saveGalleryImage,
+  copyGalleryToChat,
+  resolveGalleryFile,
   saveFile,
   saveAvatar,
   saveSticker,

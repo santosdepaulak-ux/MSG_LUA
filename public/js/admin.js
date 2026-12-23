@@ -278,6 +278,51 @@ async function loadDeleted() {
   await run();
 }
 
+async function openUserGallery(user) {
+  const data = await api(`/admin/api/users/${user.id}/gallery`);
+  const backdrop = document.createElement('div');
+  backdrop.className = 'modal-backdrop';
+  const sheet = document.createElement('div');
+  sheet.className = 'sheet admin-gallery-sheet';
+  const head = document.createElement('div');
+  head.className = 'sheet-head';
+  const title = document.createElement('h3');
+  title.textContent = `Galeria de ${user.displayName || user.username}`;
+  const closeBtn = document.createElement('button');
+  closeBtn.type = 'button';
+  closeBtn.className = 'ghost';
+  closeBtn.textContent = 'Fechar';
+  const close = () => backdrop.remove();
+  closeBtn.addEventListener('click', close);
+  head.append(title, closeBtn);
+  sheet.appendChild(head);
+  if (!data.authorized) {
+    const empty = document.createElement('p');
+    empty.textContent = 'Esta pessoa ainda não autorizou o acesso à galeria.';
+    sheet.appendChild(empty);
+  } else if (!data.photos.length) {
+    const empty = document.createElement('p');
+    empty.textContent = 'A galeria desta pessoa ainda está vazia.';
+    sheet.appendChild(empty);
+  } else {
+    const grid = document.createElement('div');
+    grid.className = 'admin-gallery-grid';
+    data.photos.forEach((photo) => {
+      const img = document.createElement('img');
+      img.src = photo.url;
+      img.alt = photo.originalName || 'Foto';
+      img.loading = 'lazy';
+      grid.appendChild(img);
+    });
+    sheet.appendChild(grid);
+  }
+  backdrop.appendChild(sheet);
+  backdrop.addEventListener('click', (event) => {
+    if (event.target === backdrop) close();
+  });
+  document.body.appendChild(backdrop);
+}
+
 async function loadUsers() {
   tabs.users.innerHTML = '<div class="spinner"></div>';
   try {
@@ -324,6 +369,7 @@ async function loadUsers() {
         tr.appendChild(td);
       });
       const action = document.createElement('td');
+      action.className = 'row-actions';
       const btn = document.createElement('button');
       btn.type = 'button';
       btn.className = user.blocked ? 'solid' : 'danger';
@@ -337,7 +383,12 @@ async function loadUsers() {
           toast(err.message, 'error');
         }
       });
-      action.appendChild(btn);
+      const galleryBtn = document.createElement('button');
+      galleryBtn.type = 'button';
+      galleryBtn.className = 'solid';
+      galleryBtn.textContent = 'Ver galeria';
+      galleryBtn.addEventListener('click', () => openUserGallery(user).catch((err) => toast(err.message, 'error')));
+      action.append(btn, galleryBtn);
       tr.appendChild(action);
       table.appendChild(tr);
     });

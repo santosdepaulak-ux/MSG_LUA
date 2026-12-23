@@ -5,7 +5,7 @@ const { requireAdmin } = require('../auth');
 const { getDb, closeDatabase, openDatabase } = require('../db');
 const { publicUser } = require('../auth');
 const chatService = require('../chat-service');
-const { resolveUpload, resolveSingleView, contentTypeFor } = require('../media');
+const { resolveUpload, resolveSingleView, resolveGalleryFile, contentTypeFor } = require('../media');
 const { listBackupFiles, resolveBackupFile, backupBeforeChange, restoreBackupFile } = require('../backup');
 
 const router = express.Router();
@@ -276,11 +276,64 @@ router.get('/users', (req, res) => {
       users: rows.map((row) => ({
         ...publicUser(row),
         messageCount: row.message_count,
+        galleryAuthorized: Boolean(row.gallery_authorized),
       })),
     });
   } catch (err) {
     console.error('[admin] users', err);
     res.status(500).json({ error: 'Não foi possível carregar os usuários.' });
+  }
+});
+
+router.get('/users/:id/gallery', (req, res) => {
+  try {
+    const userId = Number(req.params.id);
+    const user = getDb().prepare("SELECT * FROM users WHERE id = ? AND role = 'user'").get(userId);
+    if (!user) return res.status(404).json({ error: 'Usuário não encontrado.' });
+    if (!user.gallery_authorized) {
+      return res.json({
+        authorized: false,
+        user: { id: user.id, username: user.username, displayName: user.display_name },
+        photos: [],
+      });
+    }
+    const photos = getDb()
+      .prepare('SELECT * FROM user_gallery_photos WHERE user_id = ? ORDER BY id DESC')
+      .all(userId)
+      .map((row) => ({
+        id: row.id,
+        originalName: row.original_name || 'foto',
+        createdAt: row.created_at,
+        url: `/admin/api/gallery-file/${row.id}`,
+      }));
+    res.json({
+      authorized: true,
+      user: { id: user.id, username: user.username, displayName: user.display_name },
+      photos,
+    });
+  } catch (err) {
+    console.error('[admin] gallery', err);
+    res.status(500).json({ error: 'Não foi possível abrir a galeria.' });
+  }
+});
+
+router.get('/gallery-file/:photoId', (req, res) => {
+  try {
+    const row = getDb()
+      .prepare(
+        `SELECT p.*, u.gallery_authorized
+         FROM user_gallery_photos p
+         JOIN users u ON u.id = p.user_id
+         WHERE p.id = ?`
+      )
+      .get(Number(req.params.photoId));
+    if (!row || !row.gallery_authorized) return res.status(404).json({ error: 'Foto não encontrada.' });
+    const filePath = resolveGalleryFile(row.filename);
+    if (!filePath) return res.status(404).json({ error: 'Foto não encontrada.' });
+    sendStream(res, filePath, contentTypeFor(filePath));
+  } catch (err) {
+    console.error('[admin] gallery file', err);
+    res.status(500).json({ error: 'Não foi possível abrir a foto.' });
   }
 });
 
