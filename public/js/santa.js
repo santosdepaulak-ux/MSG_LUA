@@ -52,99 +52,110 @@ function visible(rect) {
   return rect && rect.bottom > 40 && rect.top < innerHeight - 40 && rect.right > 20 && rect.left < innerWidth - 20;
 }
 
-function pickSpot(preferred) {
-  const mobile = innerWidth <= 480;
-  const chatOpen = document.getElementById('shell')?.classList.contains('chat-open');
-  const spots = [];
-  const avatar = rectOf('#me-avatar');
-  const sidebar = rectOf('.sidebar');
-  const folders = rectOf('#folder-bar');
-  const pane = rectOf('.chat-pane');
-  const header = rectOf('#active-chat .topbar');
-  const composer = rectOf('#composer');
+function figureSize() {
+  return innerWidth <= 480 ? { w: 64, h: 86 } : { w: 72, h: 96 };
+}
 
-  if (visible(avatar) && (!mobile || !chatOpen)) {
-    spots.push({
-      kind: 'profile',
-      hide: { x: avatar.left + 8, y: avatar.bottom + 78 },
-      peek: { x: avatar.right + 18, y: avatar.bottom + 8 },
-      stand: { x: Math.min(innerWidth - 48, avatar.right + 58), y: avatar.bottom + 156 },
-      exit: { x: -80, y: avatar.bottom + 156 },
-    });
-  }
-  if (visible(sidebar) && (!mobile || !chatOpen)) {
-    const x = sidebar.right - 28;
-    spots.push({
-      kind: 'climb',
-      hide: { x: x, y: sidebar.bottom + 70 },
-      peek: { x: x, y: sidebar.bottom - 36 },
-      stand: { x: x - 8, y: sidebar.top + Math.min(280, sidebar.height * 0.46) },
-      exit: { x: x, y: sidebar.bottom + 90 },
-    });
-  }
-  if (visible(folders) && (!mobile || !chatOpen)) {
-    spots.push({
-      kind: 'folders',
-      hide: { x: folders.left + 36, y: folders.bottom + 64 },
-      peek: { x: folders.left + 42, y: folders.bottom + 10 },
-      stand: { x: folders.left + 54, y: folders.bottom + 92 },
-      exit: { x: -64, y: folders.bottom + 92 },
-    });
-  }
-  if (visible(pane) && (!mobile || chatOpen)) {
-    const x = Math.min(innerWidth - 54, pane.right - 46);
-    spots.push({
-      kind: 'background',
-      hide: { x: x, y: pane.bottom + 70 },
-      peek: { x: x, y: pane.bottom - 28 },
-      stand: { x: x - 10, y: pane.top + Math.min(260, pane.height * 0.42) },
-      exit: { x: innerWidth + 70, y: pane.top + Math.min(260, pane.height * 0.42) },
-    });
-  }
-  if (visible(header) && (!mobile || chatOpen)) {
-    spots.push({
-      kind: 'corner',
-      hide: { x: innerWidth + 20, y: header.bottom + 90 },
-      peek: { x: innerWidth - 36, y: header.bottom + 78 },
-      stand: { x: innerWidth - 62, y: header.bottom + 128 },
-      exit: { x: innerWidth + 80, y: header.bottom + 128 },
-    });
-  }
-  if (!spots.length && visible(composer)) {
-    spots.push({
-      kind: 'corner',
-      hide: { x: innerWidth + 16, y: composer.top - 10 },
-      peek: { x: innerWidth - 40, y: composer.top - 8 },
-      stand: { x: innerWidth - 68, y: composer.top - 4 },
-      exit: { x: innerWidth + 78, y: composer.top - 4 },
-    });
-  }
-  if (!spots.length) {
-    spots.push({
-      kind: 'corner',
-      hide: { x: innerWidth + 20, y: innerHeight - 40 },
-      peek: { x: innerWidth - 42, y: innerHeight - 86 },
-      stand: { x: innerWidth - 70, y: innerHeight - 28 },
-      exit: { x: innerWidth + 80, y: innerHeight - 28 },
-    });
-  }
-  const tall = innerWidth <= 480 ? 142 : 164;
-  const fit = (point, allowOffscreen) => ({
-    x: allowOffscreen ? point.x : Math.max(58, Math.min(innerWidth - 58, point.x)),
-    y: allowOffscreen ? point.y : Math.max(tall, Math.min(innerHeight - 10, point.y)),
-  });
-  const chosen = (preferred && spots.find((item) => item.kind === preferred)) || spots[Math.floor(Math.random() * spots.length)];
-  const spot = chosen;
+function overlaps(a, b) {
+  return a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
+}
+
+function figureBox(point, size) {
   return {
-    kind: spot.kind,
-    hide: {
-      x: spot.hide.x,
-      y: spot.hide.y > innerHeight - 2 ? spot.hide.y : Math.max(tall, spot.hide.y),
-    },
-    peek: fit(spot.peek, false),
-    stand: fit(spot.stand, false),
-    exit: fit(spot.exit, true),
+    left: point.x - size.w / 2,
+    right: point.x + size.w / 2,
+    top: point.y - size.h,
+    bottom: point.y,
   };
+}
+
+function collectObstacles() {
+  const nodes = document.querySelectorAll([
+    '.topbar',
+    '.search',
+    '.mailbox-entry',
+    '#folder-bar',
+    '.chat-item',
+    '#composer',
+    '.bubble',
+    '.day-chip',
+    '.pin-bar',
+    '#empty-chat > *',
+    '.toast',
+  ].join(','));
+  const boxes = [];
+  nodes.forEach((node) => {
+    if (node.closest('.hidden') || node.classList.contains('hidden')) return;
+    const rect = node.getBoundingClientRect();
+    if (rect.width < 4 || rect.height < 4) return;
+    if (rect.bottom < 0 || rect.top > innerHeight || rect.right < 0 || rect.left > innerWidth) return;
+    boxes.push({
+      left: rect.left - 4,
+      right: rect.right + 4,
+      top: rect.top - 4,
+      bottom: rect.bottom + 4,
+    });
+  });
+  return boxes;
+}
+
+function freeAt(point, size, obstacles) {
+  const box = figureBox(point, size);
+  if (box.left < 6 || box.right > innerWidth - 6 || box.top < 6 || box.bottom > innerHeight - 6) return false;
+  return !obstacles.some((item) => overlaps(box, item));
+}
+
+function visiblePanel() {
+  const chatOpen = document.getElementById('shell')?.classList.contains('chat-open');
+  const pane = rectOf('.chat-pane');
+  const sidebar = rectOf('.sidebar');
+  if (chatOpen && visible(pane)) return pane;
+  if (visible(sidebar)) return sidebar;
+  if (visible(pane)) return pane;
+  return { left: 0, right: innerWidth, top: 0, bottom: innerHeight };
+}
+
+function pickSpot() {
+  const size = figureSize();
+  const panel = visiblePanel();
+  const obstacles = collectObstacles();
+  const spots = [];
+  const minX = panel.left + size.w / 2 + 8;
+  const maxX = panel.right - size.w / 2 - 8;
+  const composer = rectOf('#composer');
+  const minY = panel.top + size.h + 8;
+  const maxY = Math.min(panel.bottom - 10, visible(composer) ? composer.top - 8 : panel.bottom - 10);
+  for (let y = maxY; y >= minY; y -= 12) {
+    for (let x = minX; x <= maxX; x += 14) {
+      const point = { x, y };
+      if (!freeAt(point, size, obstacles)) continue;
+      const sideGap = Math.min(x - panel.left, panel.right - x);
+      spots.push({ ...point, score: y + sideGap * 0.15 });
+    }
+  }
+  spots.sort((a, b) => b.score - a.score);
+  if (!spots.length) return null;
+  const pool = spots.slice(0, Math.min(8, spots.length));
+  const stand = pool[Math.floor(Math.random() * pool.length)];
+  const fromLeft = stand.x < (panel.left + panel.right) / 2;
+  const hide = { x: stand.x, y: stand.y + 22 };
+  if (!freeAt(hide, size, obstacles)) hide.y = stand.y;
+  const peek = { x: stand.x, y: stand.y + 10 };
+  if (!freeAt(peek, size, obstacles)) peek.y = stand.y;
+  const exit = { x: fromLeft ? -size.w : innerWidth + size.w, y: stand.y };
+  return {
+    kind: 'clear',
+    size,
+    hide,
+    peek,
+    stand: { x: stand.x, y: stand.y },
+    exit,
+  };
+}
+
+function spotStillFree(spot) {
+  if (!spot) return false;
+  return freeAt(spot.stand, spot.size || figureSize(), collectObstacles());
 }
 
 function sleep(ms) {
@@ -178,31 +189,16 @@ function playLaugh() {
 
 async function ensureStage() {
   if (stage) return stage;
-  const THREE = await import('../vendor/three.module.min.js');
-  const { createSanta, createSantaLights } = await import('./santa-model.js');
+  const { createSantaFigure } = await import('./santa-model.js');
 
   const layer = document.createElement('div');
   layer.className = 'santa-layer hidden';
-  const canvas = document.createElement('canvas');
-  layer.appendChild(canvas);
+  const santa = createSantaFigure();
+  layer.appendChild(santa.root);
   const bubble = document.createElement('div');
   bubble.className = 'santa-bubble';
   bubble.setAttribute('role', 'status');
   document.body.append(layer, bubble);
-
-  const renderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: true });
-  renderer.setClearColor(0x000000, 0);
-  renderer.outputColorSpace = THREE.SRGBColorSpace;
-  renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 1.08;
-
-  const scene = new THREE.Scene();
-  createSantaLights(scene);
-  const santa = createSanta();
-  scene.add(santa.root);
-
-  const camera = new THREE.OrthographicCamera(-1, 1, 1, -1, -200, 400);
-  camera.position.z = 220;
 
   const motion = {
     x: -200,
@@ -213,47 +209,64 @@ async function ensureStage() {
     speed: 90,
   };
 
-  function resize() {
-    const w = innerWidth;
-    const h = innerHeight;
-    renderer.setPixelRatio(Math.min(devicePixelRatio || 1, 2));
-    renderer.setSize(w, h, false);
-    camera.left = -w / 2;
-    camera.right = w / 2;
-    camera.top = h / 2;
-    camera.bottom = -h / 2;
-    camera.updateProjectionMatrix();
-  }
-  resize();
-  addEventListener('resize', resize);
-
-  const clock = new THREE.Clock();
   let frame = 0;
   let running = false;
+  let last = performance.now();
+  const started = last;
 
   function placeBubble() {
-    const headX = motion.x + (motion.face < 0 ? -18 : 18);
-    const headY = motion.y - santa.root.scale.y * 118;
-    const width = bubble.offsetWidth || 180;
-    const height = bubble.offsetHeight || 64;
-    let left = headX + 16;
-    let side = 'right';
-    if (left + width > innerWidth - 10) {
-      left = headX - width - 16;
-      side = 'left';
+    const size = figureSize();
+    const headX = motion.x;
+    const headY = motion.y - size.h + 8;
+    const width = bubble.offsetWidth || 148;
+    const height = bubble.offsetHeight || 42;
+    const obstacles = collectObstacles();
+    const santaBox = figureBox({ x: motion.x, y: motion.y }, size);
+    const fits = (left, top) => {
+      const box = { left, right: left + width, top, bottom: top + height };
+      if (box.left < 6 || box.right > innerWidth - 6 || box.top < 6 || box.bottom > innerHeight - 6) return false;
+      if (overlaps(box, santaBox)) return false;
+      return !obstacles.some((item) => overlaps(box, item));
+    };
+    const tries = [
+      { left: headX + size.w / 2 + 6, top: headY - 4, side: 'right' },
+      { left: headX - size.w / 2 - width - 6, top: headY - 4, side: 'left' },
+      { left: headX - width / 2, top: headY - height - 8, side: headX > innerWidth / 2 ? 'left' : 'right' },
+      { left: headX + size.w / 2 + 6, top: headY - height - 6, side: 'right' },
+      { left: headX - size.w / 2 - width - 6, top: headY - height - 6, side: 'left' },
+      { left: headX + size.w / 2 + 6, top: motion.y - height - 4, side: 'right' },
+      { left: headX - size.w / 2 - width - 6, top: motion.y - height - 4, side: 'left' },
+    ];
+    let chosen = null;
+    for (const spot of tries) {
+      const left = Math.max(8, Math.min(innerWidth - width - 8, spot.left));
+      const top = Math.max(8, Math.min(innerHeight - height - 8, spot.top));
+      if (fits(left, top)) {
+        chosen = { left, top, side: spot.side };
+        break;
+      }
     }
-    left = Math.max(8, Math.min(innerWidth - width - 8, left));
-    let top = headY - height + 8;
-    if (top < 8) top = headY + 18;
-    bubble.classList.toggle('is-left', side === 'left');
-    bubble.style.left = `${left}px`;
-    bubble.style.top = `${Math.max(8, top)}px`;
+    if (!chosen) {
+      let best = null;
+      for (let top = 8; top <= innerHeight - height - 8; top += 10) {
+        for (let left = 8; left <= innerWidth - width - 8; left += 10) {
+          if (!fits(left, top)) continue;
+          const dist = Math.hypot(left + width / 2 - headX, top + height / 2 - headY);
+          if (!best || dist < best.dist) best = { left, top, side: left + width / 2 < headX ? 'left' : 'right', dist };
+        }
+      }
+      chosen = best || { left: Math.max(8, headX - width / 2), top: Math.max(8, headY - height - 8), side: 'right' };
+    }
+    bubble.classList.toggle('is-left', chosen.side === 'left');
+    bubble.style.left = `${chosen.left}px`;
+    bubble.style.top = `${chosen.top}px`;
   }
 
-  function tick() {
+  function tick(now) {
     if (!running) return;
     frame = requestAnimationFrame(tick);
-    const dt = Math.min(0.033, clock.getDelta());
+    const dt = Math.min(0.033, (now - last) / 1000);
+    last = now;
     const step = motion.speed * dt;
     const dx = motion.tx - motion.x;
     const dy = motion.ty - motion.y;
@@ -265,12 +278,12 @@ async function ensureStage() {
       motion.x += (dx / dist) * step;
       motion.y += (dy / dist) * step;
     }
-    const scale = innerWidth <= 480 ? 0.98 : 1.08;
-    santa.root.scale.set(scale * motion.face, scale, scale);
-    santa.root.position.set(motion.x - innerWidth / 2, innerHeight / 2 - motion.y, 0);
-    santa.update(dt, clock.elapsedTime);
+    const size = figureSize();
+    santa.root.style.width = `${size.w}px`;
+    santa.root.style.height = `${size.h}px`;
+    santa.root.style.transform = `translate(${motion.x - size.w / 2}px, ${motion.y - size.h}px) scaleX(${motion.face})`;
+    santa.update(dt, (now - started) / 1000);
     if (bubble.classList.contains('is-on')) placeBubble();
-    renderer.render(scene, camera);
   }
 
   stage = {
@@ -278,11 +291,10 @@ async function ensureStage() {
     bubble,
     motion,
     show() {
-      resize();
       layer.classList.remove('hidden');
       running = true;
-      clock.getDelta();
-      tick();
+      last = performance.now();
+      tick(last);
     },
     hide() {
       running = false;
@@ -290,7 +302,6 @@ async function ensureStage() {
       layer.classList.add('hidden');
       bubble.classList.remove('is-on');
       bubble.textContent = '';
-      renderer.clear();
     },
     moveTo(point, speed) {
       motion.tx = point.x;
@@ -352,7 +363,11 @@ async function playVisit(forced) {
   let finished = false;
   try {
     const view = await ensureStage();
-    const spot = forced || pickSpot();
+    let spot = forced || pickSpot();
+    if (!spot) {
+      pendingEntry = true;
+      return;
+    }
     const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
     view.motion.x = spot.hide.x;
     view.motion.y = spot.hide.y;
@@ -367,7 +382,7 @@ async function playVisit(forced) {
       throw err;
     };
 
-    view.santa.setPose({ crouch: 0.45, walk: spot.kind === 'climb' || spot.kind === 'background' ? 0 : 0.35, climb: spot.kind === 'climb' || spot.kind === 'background' ? 1 : 0, lookY: 0.2 });
+    view.santa.setPose({ crouch: 0.35, walk: 0.55, climb: 0, lookY: 0.15 });
     view.moveTo(spot.peek, reduced ? 160 : 70);
     await waitUntil(() => view.arrived(), 4000);
     guard();
@@ -381,10 +396,21 @@ async function playVisit(forced) {
     await sleep(380);
     guard();
 
-    view.santa.setPose({ crouch: 0.2, shy: 0.7, blush: 1, cover: 0, climb: spot.kind === 'climb' || spot.kind === 'background' ? 1 : 0, walk: 0.7, lookX: 0.45 });
+    view.santa.setPose({ crouch: 0.15, shy: 0.7, blush: 1, cover: 0, climb: 0, walk: 0.55, lookX: 0.45 });
     view.moveTo(spot.stand, reduced ? 170 : 78);
     await waitUntil(() => view.arrived(), 5000);
     guard();
+    if (!spotStillFree(spot)) {
+      const next = pickSpot();
+      if (!next) {
+        pendingEntry = true;
+        return;
+      }
+      spot = next;
+      view.moveTo(spot.stand, reduced ? 170 : 90);
+      await waitUntil(() => view.arrived(), 4000);
+      guard();
+    }
     view.santa.setPose({ walk: 0, climb: 0, crouch: 0.15, shy: 1, blush: 1, lookX: 0.2 });
     await sleep(280);
     guard();
