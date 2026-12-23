@@ -13,35 +13,14 @@ const LINES = [
   'Não é Natal ainda. Mas o carinho do Kaique pela Lua já chegou primeiro.',
 ];
 
-const NEXT_KEY = 'lua_santa_next_at';
 const LAST_LINE_KEY = 'lua_santa_last_line';
-const MIN_GAP = 22 * 60 * 1000;
-const MAX_GAP = 33 * 60 * 1000;
 
 let started = false;
 let playing = false;
 let timer = 0;
 let stage = null;
-
-function rand(min, max) {
-  return min + Math.random() * (max - min);
-}
-
-function nextGap() {
-  return rand(MIN_GAP, MAX_GAP);
-}
-
-function readNextAt() {
-  const stored = Number(localStorage.getItem(NEXT_KEY) || 0);
-  if (stored > 0) return stored;
-  const first = Date.now() + nextGap();
-  localStorage.setItem(NEXT_KEY, String(first));
-  return first;
-}
-
-function rememberNext() {
-  localStorage.setItem(NEXT_KEY, String(Date.now() + nextGap()));
-}
+let pendingEntry = false;
+let hiddenAt = 0;
 
 function pickLine() {
   const last = localStorage.getItem(LAST_LINE_KEY) || '';
@@ -49,11 +28,6 @@ function pickLine() {
   const line = pool[Math.floor(Math.random() * pool.length)] || LINES[0];
   localStorage.setItem(LAST_LINE_KEY, line);
   return line;
-}
-
-function demoMode() {
-  const host = location.hostname;
-  return (host === 'localhost' || host === '127.0.0.1') && new URLSearchParams(location.search).get('santa') === '1';
 }
 
 function appBusy() {
@@ -416,49 +390,49 @@ async function playVisit(forced) {
     view.moveTo(spot.exit, reduced ? 220 : 210);
     await waitUntil(() => view.arrived(), 3500);
     view.hide();
-    if (!demoMode()) rememberNext();
   } catch (err) {
     if (!err || !err.busy) console.error('[santa]', err);
+    else pendingEntry = true;
     if (stage) stage.hide();
   } finally {
     playing = false;
-    scheduleNext();
+    if (pendingEntry) scheduleEntry();
   }
 }
 
-function scheduleNext() {
+function scheduleEntry() {
   clearTimeout(timer);
-  if (demoMode()) return;
-  const due = readNextAt();
-  const wait = due <= Date.now() ? rand(35000, 80000) : Math.max(1000, due - Date.now());
   timer = setTimeout(() => {
-    if (appBusy() || playing) {
-      timer = setTimeout(() => scheduleNext(), 20000);
+    if (!pendingEntry || playing) return;
+    if (appBusy()) {
+      scheduleEntry();
       return;
     }
-    if (Date.now() >= readNextAt()) playVisit();
-    else scheduleNext();
-  }, wait);
+    pendingEntry = false;
+    playVisit();
+  }, 1400);
+}
+
+function requestVisit() {
+  pendingEntry = true;
+  scheduleEntry();
 }
 
 export function startSantaVisits() {
   if (started) return;
   started = true;
+  localStorage.removeItem('lua_santa_next_at');
   window.__luaSantaPlay = (kind) => playVisit(pickSpot(kind));
-  if (demoMode()) {
-    const kick = () => {
-      if (playing) return;
-      if (appBusy()) {
-        timer = setTimeout(kick, 700);
-        return;
-      }
-      playVisit();
-    };
-    timer = setTimeout(kick, 1200);
-    return;
-  }
-  scheduleNext();
+  requestVisit();
   document.addEventListener('visibilitychange', () => {
-    if (!document.hidden) scheduleNext();
+    if (document.hidden) {
+      hiddenAt = Date.now();
+      return;
+    }
+    if (hiddenAt && Date.now() - hiddenAt > 8000) requestVisit();
+    hiddenAt = 0;
+  });
+  window.addEventListener('pageshow', (event) => {
+    if (event.persisted) requestVisit();
   });
 }
