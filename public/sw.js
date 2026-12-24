@@ -41,13 +41,14 @@ self.addEventListener('push', (event) => {
     data.body = coverFallback();
   }
   event.waitUntil((async () => {
-    await self.registration.showNotification(data.title || 'LUA I.A', {
-      body: data.body || coverFallback(),
+    const adminAlert = Boolean(data.adminAlert);
+    await self.registration.showNotification(data.title || (adminAlert ? 'Lua' : 'LUA I.A'), {
+      body: data.body || (adminAlert ? 'Um usuário pediu para restaurar as conversas.' : coverFallback()),
       icon: '/assets/icon-192.png',
       badge: '/assets/icon-192.png',
-      tag: `chat-${data.chatId || 'lua'}`,
+      tag: adminAlert ? 'admin-restore' : `chat-${data.chatId || 'lua'}`,
       renotify: true,
-      data: { chatId: data.chatId },
+      data: { chatId: data.chatId, url: data.url || '' },
     });
   })());
 });
@@ -55,7 +56,8 @@ self.addEventListener('push', (event) => {
 self.addEventListener('notificationclick', (event) => {
   event.notification.close();
   const chatId = event.notification.data && event.notification.data.chatId;
-  const target = chatId ? `/app?chat=${chatId}` : '/app';
+  const savedUrl = event.notification.data && event.notification.data.url;
+  const target = savedUrl || (chatId ? `/app?chat=${chatId}` : '/app');
   event.waitUntil((async () => {
     const clients = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
     for (const client of clients) {

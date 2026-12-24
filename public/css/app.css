@@ -188,6 +188,8 @@
   max-width: 360px;
 }
 .empty-chat img { width: 72px; margin: 0 auto 12px; border-radius: 18px; }
+.sealed-notice p { margin: 0 0 14px; line-height: 1.45; }
+.sealed-notice .solid { margin: 0 auto; }
 .messages {
   flex: 1;
   min-height: 0;

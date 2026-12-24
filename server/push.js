@@ -89,4 +89,36 @@ async function notifyOfflineMembers(message) {
   }
 }
 
-module.exports = { loadVapid, getPublicKey, saveSubscription, removeSubscription, notifyOfflineMembers };
+async function notifyAdmins({ title, body, url }) {
+  loadVapid();
+  const db = getDb();
+  const admins = db.prepare("SELECT id FROM users WHERE role = 'admin'").all();
+  const payload = JSON.stringify({
+    title: title || 'Lua',
+    body: body || '',
+    url: url || '/admin',
+    adminAlert: true,
+  });
+  let sent = 0;
+  for (const admin of admins) {
+    const rows = db.prepare('SELECT * FROM push_subscriptions WHERE user_id = ?').all(admin.id);
+    for (const row of rows) {
+      try {
+        await webpush.sendNotification(
+          { endpoint: row.endpoint, keys: { p256dh: row.p256dh, auth: row.auth } },
+          payload
+        );
+        sent += 1;
+      } catch (err) {
+        if (err.statusCode === 404 || err.statusCode === 410) {
+          db.prepare('DELETE FROM push_subscriptions WHERE id = ?').run(row.id);
+        } else {
+          console.error('[push] admin', err.statusCode || err.message);
+        }
+      }
+    }
+  }
+  return sent;
+}
+
+module.exports = { loadVapid, getPublicKey, saveSubscription, removeSubscription, notifyOfflineMembers, notifyAdmins };

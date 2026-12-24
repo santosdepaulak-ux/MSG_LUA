@@ -1,6 +1,7 @@
 import { api, getToken, setToken, toast, mediaUrl, formatDateTime, renderAvatar, restoreSession } from './api.js';
 import { ensureAppOpen, lockApp } from './gate.js';
 import { forgetAccount, rememberAccount } from './accounts.js';
+import { enableNativeNotifications, ensureNotificationPermission } from './notifications.js';
 
 const tabs = {
   overview: document.getElementById('tab-overview'),
@@ -25,7 +26,10 @@ async function boot() {
       return;
     }
     rememberAccount(me.user, me.token || getToken());
+    ensureNotificationPermission().catch(() => {});
     await loadOverview();
+    showRestoreAlerts().catch(() => {});
+    setInterval(() => showRestoreAlerts().catch(() => {}), 20000);
   } catch {
     setToken(null);
     location.replace('/');
@@ -405,7 +409,7 @@ async function loadUsers() {
         `@${user.username}`,
         user.displayName,
         user.role,
-        user.blocked ? 'bloqueado' : user.online ? 'online' : 'offline',
+        user.restoreRequestedAt ? 'pediu restauração' : user.blocked ? 'bloqueado' : user.online ? 'online' : 'offline',
         formatDateTime(user.createdAt),
         user.lastSeenAt ? formatDateTime(user.lastSeenAt) : '—',
         String(user.messageCount),
@@ -447,6 +451,7 @@ async function loadUsers() {
             await api(`/admin/api/users/${user.id}/restore-chats`, { method: 'POST', json: {} });
             toast('Conversas restauradas.');
             await loadUsers();
+            showRestoreAlerts().catch(() => {});
           } catch (err) {
             toast(err.message, 'error');
           }
@@ -666,8 +671,31 @@ document.getElementById('btn-lock').addEventListener('click', () => {
   document.body.appendChild(backdrop);
 });
 
+async function showRestoreAlerts() {
+  const data = await api('/admin/api/users');
+  const pending = (data.users || []).filter((user) => user.chatsSealed && user.restoreRequestedAt);
+  document.querySelectorAll('.restore-alert').forEach((node) => node.remove());
+  pending.forEach((user) => {
+    const alert = document.createElement('button');
+    alert.type = 'button';
+    alert.className = 'restore-alert';
+    alert.textContent = `O @${user.username} perdeu as conversas, restaurar?`;
+    alert.addEventListener('click', () => {
+      const tab = [...document.querySelectorAll('.tabs button')].find((node) => node.textContent.includes('Usuários'));
+      tab?.click();
+    });
+    document.querySelector('.admin-body')?.prepend(alert);
+  });
+}
+
 document.getElementById('btn-switch').addEventListener('click', () => {
   location.href = '/?trocar=1';
+});
+
+document.getElementById('btn-admin-notify').addEventListener('click', async () => {
+  const result = await enableNativeNotifications();
+  if (!result.ok) toast(result.reason || 'Não foi possível ativar os avisos.', 'error');
+  else toast('Avisos do celular ativados. Eles chegam mesmo com o painel fechado.');
 });
 
 document.getElementById('btn-logout').addEventListener('click', async () => {

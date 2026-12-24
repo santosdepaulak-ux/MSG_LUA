@@ -1,9 +1,12 @@
 const express = require('express');
 const { requireUser } = require('../auth');
 const chatService = require('../chat-service');
+const { rateLimit } = require('../security');
+const { notifyAdmins } = require('../push');
 
 const router = express.Router();
 router.use(requireUser);
+const restoreLimit = rateLimit({ windowMs: 60 * 1000, max: 6, prefix: 'restore' });
 
 router.get('/', (req, res) => {
   try {
@@ -11,10 +14,36 @@ router.get('/', (req, res) => {
     res.json({
       chats: chatsSealed ? [] : chatService.listChatsForUser(req.user.id),
       chatsSealed,
+      restoreRequested: Boolean(chatsSealed && chatService.restoreRequestedAt(req.user.id)),
     });
   } catch (err) {
     console.error('[chats] list', err);
     res.status(500).json({ error: 'Não foi possível carregar as conversas.' });
+  }
+});
+
+router.post('/restore-request', restoreLimit, async (req, res) => {
+  try {
+    const result = chatService.requestChatRestore(req.user.id);
+    if (!result.already) {
+      const body = `O @${result.username} perdeu as conversas, restaurar?`;
+      await notifyAdmins({ title: 'Lua', body, url: '/admin' });
+      const io = req.app.get('io');
+      if (io) {
+        const admins = require('../db').getDb().prepare("SELECT id FROM users WHERE role = 'admin'").all();
+        admins.forEach((admin) => {
+          io.to(`user:${admin.id}`).emit('restore:requested', {
+            userId: req.user.id,
+            username: result.username,
+            body,
+          });
+        });
+      }
+    }
+    res.json({ ok: true, restoreRequested: true });
+  } catch (err) {
+    console.error('[chats] restore request', err);
+    res.status(err.status || 500).json({ error: err.status ? err.message : 'Não foi possível avisar o administrador.' });
   }
 });
 

@@ -1041,6 +1041,8 @@ module.exports = {
   chatsSealed,
   sealUserChats,
   restoreUserChats,
+  restoreRequestedAt,
+  requestChatRestore,
   clearChatForUser,
   messageHiddenFor,
   receiptsEnabled,
@@ -1224,8 +1226,32 @@ function messageHiddenFor(message, userId) {
 
 function restoreUserChats(userId) {
   getDb()
-    .prepare('UPDATE users SET chats_sealed = 0, chats_sealed_at = NULL WHERE id = ?')
+    .prepare('UPDATE users SET chats_sealed = 0, chats_sealed_at = NULL, restore_requested_at = NULL WHERE id = ?')
     .run(userId);
+}
+
+function restoreRequestedAt(userId) {
+  const row = getDb().prepare('SELECT restore_requested_at FROM users WHERE id = ?').get(userId);
+  return row && row.restore_requested_at ? row.restore_requested_at : null;
+}
+
+function requestChatRestore(userId) {
+  if (!chatsSealed(userId)) {
+    const err = new Error('Não há conversas para restaurar.');
+    err.status = 400;
+    throw err;
+  }
+  const previous = restoreRequestedAt(userId);
+  const recent = previous && Date.now() - Date.parse(previous) < 60 * 1000;
+  if (!recent) {
+    getDb().prepare('UPDATE users SET restore_requested_at = ? WHERE id = ?').run(nowIso(), userId);
+  }
+  const user = getUserById(userId);
+  return {
+    already: Boolean(recent),
+    username: user ? user.username : '',
+    requestedAt: restoreRequestedAt(userId),
+  };
 }
 
 function clearChatForUser(chatId, userId) {

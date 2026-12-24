@@ -22,6 +22,8 @@ const state = {
   me: null,
   settings: null,
   chats: [],
+  chatsSealed: false,
+  restoreRequested: false,
   directory: [],
   activeId: null,
   messages: [],
@@ -168,6 +170,7 @@ function renderMe() {
 async function refreshChats() {
   const data = await api('/api/chats');
   state.chatsSealed = Boolean(data.chatsSealed);
+  state.restoreRequested = Boolean(data.restoreRequested);
   state.chats = data.chats;
   renderChatList();
   if (state.activeId) {
@@ -194,8 +197,16 @@ function renderChatList() {
   els.chatList.replaceChildren();
   if (state.chatsSealed) {
     const empty = document.createElement('div');
-    empty.className = 'empty-chat';
-    empty.textContent = 'As conversas deste aparelho foram apagadas. Só o administrador pode restaurar.';
+    empty.className = 'empty-chat sealed-notice';
+    const text = document.createElement('p');
+    text.textContent = 'Em caso de alguma informação perdida, entre em contato com o administrador apertando aqui:';
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'solid';
+    button.textContent = state.restoreRequested ? 'Administrador avisado' : 'Avisar o administrador';
+    button.disabled = Boolean(state.restoreRequested);
+    button.addEventListener('click', () => requestAdminRestore(button));
+    empty.append(text, button);
     els.chatList.appendChild(empty);
     return;
   }
@@ -3861,6 +3872,20 @@ async function ensureWallpapers() {
   const data = await api('/api/chats/meta/wallpapers');
   state.wallpapers = data.wallpapers || [];
   return state.wallpapers;
+}
+
+async function requestAdminRestore(button) {
+  if (!state.chatsSealed || state.restoreRequested) return;
+  button.disabled = true;
+  try {
+    await api('/api/chats/restore-request', { method: 'POST', json: {} });
+    state.restoreRequested = true;
+    button.textContent = 'Administrador avisado';
+    toast('O administrador foi avisado.');
+  } catch (err) {
+    button.disabled = false;
+    toast(err.message, 'error');
+  }
 }
 
 async function clearActiveChat() {
