@@ -273,7 +273,12 @@ function letterSelect(userId) {
   `;
 }
 
+function lettersHidden(userId) {
+  return chatService.chatsSealed(userId);
+}
+
 function mailboxFor(userId) {
+  if (lettersHidden(userId)) return [];
   return getDb()
     .prepare(`${letterSelect(userId)} WHERE recipient_id = ? ORDER BY id DESC LIMIT 200`)
     .all(userId)
@@ -281,6 +286,7 @@ function mailboxFor(userId) {
 }
 
 function galleryFor(userId) {
+  if (lettersHidden(userId)) return [];
   return getDb()
     .prepare(
       `${letterSelect(userId)}
@@ -292,6 +298,11 @@ function galleryFor(userId) {
 }
 
 function requireReceived(userId, letterId) {
+  if (lettersHidden(userId)) {
+    const err = new Error('Carta não encontrada.');
+    err.status = 404;
+    throw err;
+  }
   const row = getDb().prepare('SELECT * FROM letters WHERE id = ? AND recipient_id = ?').get(letterId, userId);
   if (!row) {
     const err = new Error('Carta não encontrada.');
@@ -326,6 +337,7 @@ function setGallery(userId, letterId, saved) {
 }
 
 function pendingFor(userId) {
+  if (lettersHidden(userId)) return [];
   return getDb()
     .prepare(`${letterSelect(userId)} WHERE recipient_id = ? AND status = 'waiting' ORDER BY id ASC`)
     .all(userId)
@@ -333,6 +345,11 @@ function pendingFor(userId) {
 }
 
 function openLetter(userId, letterId) {
+  if (lettersHidden(userId)) {
+    const err = new Error('Carta não encontrada.');
+    err.status = 404;
+    throw err;
+  }
   const row = getDb().prepare('SELECT * FROM letters WHERE id = ? AND recipient_id = ?').get(letterId, userId);
   if (!row) {
     const err = new Error('Carta não encontrada.');

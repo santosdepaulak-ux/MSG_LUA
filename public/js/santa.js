@@ -234,7 +234,7 @@ function playLaugh() {
 
 async function ensureStage() {
   if (stage) return stage;
-  const { createSantaFigure } = await import('./santa-model.js?v=lua24');
+  const { createSantaFigure } = await import('./santa-model.js?v=lua25');
 
   const layer = document.createElement('div');
   layer.className = 'santa-layer hidden';

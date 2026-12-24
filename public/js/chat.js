@@ -299,6 +299,7 @@ function connect() {
     setSantaEnabled(Boolean(payload && payload.santaEnabled));
   });
   state.socket.on('letter:new', () => {
+    if (state.chatsSealed) return;
     revealPendingLetters().catch(() => {});
     refreshMailboxCount().catch(() => {});
   });
@@ -306,7 +307,10 @@ function connect() {
     if (calls.active()) calls.hangup(false);
   });
   state.socket.on('chats:restored', () => {
-    refreshChats().catch(() => {});
+    refreshChats()
+      .then(() => refreshMailboxCount())
+      .then(() => revealPendingLetters())
+      .catch(() => {});
   });
   state.socket.on('message:new', (message) => {
     if (state.chatsSealed) return;
@@ -633,6 +637,7 @@ function externalHref(url) {
 }
 
 async function revealPendingLetters() {
+  if (state.chatsSealed) return;
   if (state.revealingLetters) {
     state.lettersQueued = true;
     return;
@@ -2473,6 +2478,10 @@ async function openWishes(userId, chatId) {
 async function refreshMailboxCount() {
   const label = document.getElementById('mailbox-count');
   if (!label) return;
+  if (state.chatsSealed) {
+    label.textContent = 'Nenhuma carta ainda';
+    return;
+  }
   try {
     const data = await api('/api/letters/mailbox');
     const letters = data.letters || [];
@@ -2504,6 +2513,10 @@ async function openLetterFromMailbox(letter, close) {
 }
 
 async function openMailbox() {
+  if (state.chatsSealed) {
+    toast('As cartas voltam quando o administrador restaurar.', 'error');
+    return;
+  }
   try {
     const data = await api('/api/letters/mailbox');
     const letters = data.letters || [];
