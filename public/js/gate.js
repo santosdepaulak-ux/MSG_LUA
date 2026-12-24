@@ -68,6 +68,9 @@ async function resolveStep(fields, inputs) {
   await api('/api/auth/unlock', { method: 'POST', json: { code: inputs[0].value } });
 }
 
+let natalOpening = false;
+const NATAL_REVEAL_KEY = 'lua_natal_reveal';
+
 const OPEN_KEY = 'lua_app_open';
 const DECOY_KEY = 'lua_decoy';
 
@@ -95,7 +98,10 @@ async function askAccessKey() {
     try {
       await api('/api/auth/key', { method: 'POST', json: { key } });
       setDecoy(false);
-      await playUnlockReveal();
+      await playUnlockReveal({ natal: natalOpening });
+      if (natalOpening) {
+        try { sessionStorage.setItem(NATAL_REVEAL_KEY, '1'); } catch { /* a carta ainda aparece */ }
+      }
       return;
     } catch (err) {
       if (err.status !== 401) throw err;
@@ -165,6 +171,7 @@ export async function ensureAppOpen() {
     location.replace('/');
     return null;
   }
+  natalOpening = Boolean(me.natalEnabled);
   if (me.needsKey) {
     await askAccessKey();
     me = rememberSession(await api('/api/auth/me'));

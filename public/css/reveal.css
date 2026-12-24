@@ -126,6 +126,56 @@
   filter: drop-shadow(0 0 18px rgba(255, 255, 255, 0.55));
 }
 
+.lua-reveal.is-natal {
+  background:
+    radial-gradient(ellipse 80% 60% at 50% 38%, rgba(255, 90, 110, 0.22), transparent 58%),
+    radial-gradient(ellipse 60% 48% at 16% 16%, rgba(255, 214, 120, 0.2), transparent 55%),
+    radial-gradient(ellipse 55% 46% at 88% 82%, rgba(40, 140, 80, 0.28), transparent 52%),
+    linear-gradient(165deg, #07140f 0%, #10241c 46%, #1a1020 100%);
+}
+
+.lua-reveal.is-natal .glyph {
+  width: min(250px, 62vw);
+  height: min(300px, 74vw);
+}
+
+.lua-reveal.is-natal .natal-tree {
+  position: absolute;
+  inset: 0;
+  animation: natal-tree 1.85s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.lua-reveal.is-natal .natal-tree svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+  filter: drop-shadow(0 0 18px rgba(255, 214, 120, 0.35));
+}
+
+.lua-reveal.is-natal .natal-light {
+  transform-box: fill-box;
+  transform-origin: center;
+  filter: drop-shadow(0 0 3px #fff) drop-shadow(0 0 7px currentColor);
+  animation: natal-blink 0.85s ease-in-out infinite;
+}
+
+.lua-reveal.is-natal .natal-light:nth-of-type(2n) { animation-delay: 0.18s; }
+.lua-reveal.is-natal .natal-light:nth-of-type(3n) { animation-delay: 0.36s; }
+.lua-reveal.is-natal .natal-light:nth-of-type(4n) { animation-delay: 0.52s; }
+
+.lua-reveal.is-natal .heart {
+  animation-delay: 1.7s;
+}
+
+.lua-reveal.is-natal .heart svg,
+.lua-reveal.is-natal .natal-heart svg {
+  filter: drop-shadow(0 0 22px rgba(255, 80, 110, 0.7));
+}
+
+.lua-reveal.is-natal .bloom {
+  background: radial-gradient(circle, rgba(255, 120, 140, 0.5) 0%, rgba(255, 210, 140, 0.16) 42%, transparent 70%);
+}
+
 .lua-reveal .caption {
   position: absolute;
   bottom: max(18vh, 88px);
@@ -265,6 +315,19 @@
   100% { opacity: 0; transform: scale(1.25) rotate(10deg); }
 }
 
+@keyframes natal-tree {
+  0% { opacity: 0; transform: scale(0.62) translateY(12px); }
+  28% { opacity: 1; transform: scale(1.04) translateY(0); }
+  72% { opacity: 1; transform: scale(1) translateY(0); }
+  100% { opacity: 0; transform: scale(1.18) translateY(-6px); }
+}
+
+@keyframes natal-blink {
+  0%, 100% { opacity: 0.55; }
+  45% { opacity: 1; }
+  70% { opacity: 0.72; }
+}
+
 @keyframes reveal-heart {
   0% { opacity: 0; transform: scale(0.45) rotate(-10deg); }
   55% { opacity: 1; transform: scale(1.14) rotate(2deg); }
@@ -363,6 +426,8 @@ body.app-awakened .admin-shell {
   .lua-reveal .bloom,
   .lua-reveal .burst,
   .lua-reveal .moon,
+  .lua-reveal .natal-tree,
+  .lua-reveal .natal-light,
   .lua-reveal .heart,
   .lua-reveal .caption,
   .lua-reveal .sparks i,
@@ -380,5 +445,6 @@ body.app-awakened .admin-shell {
     animation: none !important;
   }
   .lua-reveal .moon { opacity: 0; }
+  .lua-reveal .natal-tree { opacity: 0; }
   .lua-reveal .heart { opacity: 1; transform: none; }
 }

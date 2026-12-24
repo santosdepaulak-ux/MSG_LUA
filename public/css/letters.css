@@ -41,6 +41,31 @@
 
 .lua-mini-heart svg { width: 100%; height: 100%; filter: drop-shadow(0 0 16px rgba(255, 255, 255, 0.7)); }
 
+.lua-mini-ritual.is-natal .lua-mini-tree {
+  position: absolute;
+  inset: -4%;
+  animation: mini-moon 0.7s ease both;
+}
+
+.lua-mini-ritual.is-natal .lua-mini-tree svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.lua-mini-ritual.is-natal .natal-light {
+  animation: natal-mini-blink 0.8s ease-in-out infinite;
+}
+
+.lua-mini-ritual.is-natal .lua-mini-heart svg {
+  filter: drop-shadow(0 0 16px rgba(255, 90, 110, 0.75));
+}
+
+@keyframes natal-mini-blink {
+  0%, 100% { opacity: 0.4; }
+  50% { opacity: 1; }
+}
+
 .lua-mini-ritual p {
   position: absolute;
   bottom: 18%;

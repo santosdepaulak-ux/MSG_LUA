@@ -34,6 +34,20 @@
 }
 .overview { display: grid; gap: 16px; }
 .santa-option { display: grid; gap: 8px; justify-items: start; }
+.natal-choices h3 { margin: 0 0 6px; }
+.natal-choice-list { display: grid; gap: 8px; width: 100%; }
+.natal-choice-row {
+  display: grid;
+  grid-template-columns: minmax(90px, auto) 1fr auto;
+  gap: 10px;
+  align-items: center;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: var(--input);
+}
+@media (max-width: 640px) {
+  .natal-choice-row { grid-template-columns: 1fr; }
+}
 .santa-option h3 { margin: 0; }
 .santa-option .muted { margin: 0; }
 .stat-grid {

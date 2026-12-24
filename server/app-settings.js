@@ -20,12 +20,28 @@ function setSantaEnabled(enabled) {
   return santaEnabled();
 }
 
+function natalEnabled() {
+  return readFlag('natal_enabled', false);
+}
+
+function setNatalEnabled(enabled) {
+  getDb()
+    .prepare(
+      `INSERT INTO app_settings (key, value) VALUES ('natal_enabled', ?)
+       ON CONFLICT(key) DO UPDATE SET value = excluded.value`
+    )
+    .run(enabled ? '1' : '0');
+  return natalEnabled();
+}
+
 function publicFlags() {
-  return { santaEnabled: santaEnabled() };
+  return { santaEnabled: santaEnabled(), natalEnabled: natalEnabled() };
 }
 
 module.exports = {
   santaEnabled,
   setSantaEnabled,
+  natalEnabled,
+  setNatalEnabled,
   publicFlags,
 };

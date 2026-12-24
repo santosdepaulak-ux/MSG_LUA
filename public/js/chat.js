@@ -14,7 +14,8 @@ import { playBubbleMotion, flySendPlane, pulseNode, popTicks } from './motion.js
 import { EMOJI_PACK, EMOJI_CREDIT, lookupEmoji, emojiSrc } from './emoji-pack.js';
 import { createCalls } from './calls.js';
 import { dismissLayer, dismissLayers, playAppEnter, playChatLeave, playLockVeil, playUnlockBloom } from './glow.js';
-import { playMoonHeart } from './ritual.js';
+import { playMoonHeart, setNatalLook } from './ritual.js';
+import { showNatalWelcome } from './natal.js';
 import { showLetter, showPendingLetters, showSavedLetter, downloadLetterImage, drawLetterImage } from './letters.js';
 import { setSantaEnabled, startSantaVisits } from './santa.js';
 
@@ -142,6 +143,8 @@ async function boot() {
     applyBubbleDensity(me.settings.bubbleDensity);
     renderMe();
     playAppEnter();
+    setNatalLook(Boolean(me.natalEnabled));
+    if (me.natalEnabled) await showNatalWelcome();
     startSantaVisits(Boolean(me.santaEnabled));
     await refreshChats();
     connect();
@@ -297,6 +300,9 @@ function connect() {
   state.socket.on('connect_error', () => toast('Sem conexão em tempo real.', 'error'));
   state.socket.on('app:flags', (payload) => {
     setSantaEnabled(Boolean(payload && payload.santaEnabled));
+    if (payload && Object.prototype.hasOwnProperty.call(payload, 'natalEnabled')) {
+      setNatalLook(Boolean(payload.natalEnabled));
+    }
   });
   state.socket.on('letter:new', () => {
     if (state.chatsSealed) return;

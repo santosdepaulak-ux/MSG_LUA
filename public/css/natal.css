@@ -1,0 +1,128 @@
+.natal-letter {
+  position: fixed;
+  inset: 0;
+  z-index: 130;
+  display: grid;
+  place-items: center;
+  padding: 18px;
+  overflow: auto;
+  background:
+    radial-gradient(ellipse 80% 55% at 50% 18%, rgba(255, 90, 110, 0.2), transparent 58%),
+    radial-gradient(ellipse 60% 46% at 12% 88%, rgba(40, 130, 78, 0.24), transparent 52%),
+    linear-gradient(165deg, #07140f 0%, #12241c 48%, #1a1018 100%);
+  animation: natal-letter-in 0.45s ease both;
+}
+
+.natal-letter.is-leaving {
+  animation: natal-letter-out 0.28s ease both;
+}
+
+.natal-card {
+  width: min(560px, 100%);
+  max-height: min(92vh, 820px);
+  display: grid;
+  gap: 14px;
+  padding: 22px 20px 18px;
+  border-radius: 28px;
+  color: #fff7f4;
+  background:
+    linear-gradient(180deg, rgba(42, 18, 24, 0.92), rgba(16, 28, 24, 0.94));
+  border: 1px solid rgba(255, 196, 204, 0.22);
+  box-shadow:
+    0 24px 60px rgba(0, 0, 0, 0.38),
+    0 0 40px rgba(226, 59, 85, 0.16);
+  overflow: auto;
+}
+
+.natal-card-heart {
+  width: 72px;
+  height: 72px;
+  margin: 0 auto;
+  filter: drop-shadow(0 0 18px rgba(255, 90, 110, 0.55));
+  animation: natal-heart-beat 1.6s ease-in-out infinite;
+}
+
+.natal-card-heart svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.natal-card h2 {
+  margin: 0;
+  text-align: center;
+  font-size: clamp(1.35rem, 4vw, 1.7rem);
+  letter-spacing: 0.02em;
+  color: #ffe8ea;
+}
+
+.natal-card-text {
+  margin: 0;
+  font-size: 1.02rem;
+  line-height: 1.65;
+  color: rgba(255, 246, 242, 0.94);
+}
+
+.natal-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+
+.natal-actions button {
+  min-height: 48px;
+  border: 0;
+  border-radius: 999px;
+  padding: 12px 14px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.natal-leave {
+  background: rgba(255, 255, 255, 0.08);
+  color: #ffe8ea;
+  box-shadow: inset 0 0 0 1px rgba(255, 214, 218, 0.28);
+}
+
+.natal-stay {
+  background: linear-gradient(180deg, #ff6d82, #d72645);
+  color: #fff;
+  box-shadow: 0 10px 24px rgba(215, 38, 69, 0.35);
+}
+
+.natal-actions button:disabled {
+  opacity: 0.65;
+  cursor: wait;
+}
+
+.natal-error {
+  margin: 0;
+  color: #ffd0d6;
+  text-align: center;
+}
+
+@keyframes natal-letter-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes natal-letter-out {
+  to { opacity: 0; }
+}
+
+@keyframes natal-heart-beat {
+  0%, 100% { transform: scale(1); }
+  50% { transform: scale(1.06); }
+}
+
+@media (max-width: 560px) {
+  .natal-actions { grid-template-columns: 1fr; }
+  .natal-card { padding: 18px 16px 16px; border-radius: 22px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .natal-letter,
+  .natal-card-heart {
+    animation: none;
+  }
+}

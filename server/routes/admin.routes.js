@@ -7,7 +7,8 @@ const { publicUser } = require('../auth');
 const chatService = require('../chat-service');
 const { resolveUpload, resolveSingleView, resolveGalleryFile, contentTypeFor } = require('../media');
 const { listBackupFiles, resolveBackupFile, backupBeforeChange, restoreBackupFile } = require('../backup');
-const { publicFlags, setSantaEnabled } = require('../app-settings');
+const { publicFlags, setSantaEnabled, setNatalEnabled } = require('../app-settings');
+const { NATAL_CHOICES } = require('../natal');
 
 const router = express.Router();
 router.use(requireAdmin);
@@ -36,16 +37,46 @@ router.get('/settings', (_req, res) => {
 
 router.patch('/settings', (req, res) => {
   try {
-    if (typeof req.body?.santaEnabled !== 'boolean') {
-      return res.status(400).json({ error: 'Informe se o Papai Noel fica ligado ou desligado.' });
+    const hasSanta = typeof req.body?.santaEnabled === 'boolean';
+    const hasNatal = typeof req.body?.natalEnabled === 'boolean';
+    if (!hasSanta && !hasNatal) {
+      return res.status(400).json({ error: 'Informe qual opção fica ligada ou desligada.' });
     }
-    const santaEnabled = setSantaEnabled(req.body.santaEnabled);
+    if (hasSanta) setSantaEnabled(req.body.santaEnabled);
+    if (hasNatal) setNatalEnabled(req.body.natalEnabled);
+    const settings = publicFlags();
     const io = req.app.get('io');
-    if (io) io.emit('app:flags', { santaEnabled });
-    res.json({ settings: { santaEnabled } });
+    if (io) io.emit('app:flags', settings);
+    res.json({ settings });
   } catch (err) {
     console.error('[admin] settings save', err);
-    res.status(500).json({ error: 'Não foi possível salvar a opção do Papai Noel.' });
+    res.status(500).json({ error: 'Não foi possível salvar a opção.' });
+  }
+});
+
+router.get('/natal-choices', (_req, res) => {
+  try {
+    const rows = getDb()
+      .prepare(
+        `SELECT u.id, u.username, u.display_name, c.choice, c.chosen_at
+         FROM users u
+         LEFT JOIN natal_choices c ON c.user_id = u.id
+         WHERE u.role = 'user'
+         ORDER BY u.username COLLATE NOCASE`
+      )
+      .all();
+    res.json({
+      choices: rows.map((row) => ({
+        id: row.id,
+        username: row.username,
+        displayName: row.display_name,
+        choice: NATAL_CHOICES.includes(row.choice) ? row.choice : null,
+        chosenAt: row.chosen_at || null,
+      })),
+    });
+  } catch (err) {
+    console.error('[admin] natal choices', err);
+    res.status(500).json({ error: 'Não foi possível ler as escolhas de Natal.' });
   }
 });
 

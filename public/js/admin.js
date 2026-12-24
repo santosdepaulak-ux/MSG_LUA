@@ -29,7 +29,10 @@ async function boot() {
     ensureNotificationPermission().catch(() => {});
     await loadOverview();
     showRestoreAlerts().catch(() => {});
-    setInterval(() => showRestoreAlerts().catch(() => {}), 20000);
+    setInterval(() => {
+      showRestoreAlerts().catch(() => {});
+      loadNatalChoices().catch(() => {});
+    }, 20000);
   } catch {
     setToken(null);
     location.replace('/');
@@ -110,9 +113,11 @@ async function loadOverview() {
     refresh.className = 'solid';
     refresh.textContent = 'Atualizar agora';
     refresh.addEventListener('click', () => loadOverview());
-    wrap.append(santaCard(), grid, live, stamp, refresh);
+    wrap.append(santaCard(), natalCard(), natalChoicesCard(), grid, live, stamp, refresh);
     tabs.overview.replaceChildren(wrap);
     loadSantaOption().catch(() => {});
+    loadNatalOption().catch(() => {});
+    loadNatalChoices().catch(() => {});
   } catch (err) {
     tabs.overview.textContent = err.message;
   }
@@ -162,6 +167,116 @@ function paintSantaOption(enabled) {
   button.textContent = enabled ? 'Desativar' : 'Ativar';
   button.dataset.enabled = enabled ? '1' : '0';
   button.disabled = false;
+}
+
+function natalCard() {
+  const card = document.createElement('div');
+  card.className = 'card pad santa-option natal-option';
+  card.id = 'natal-option';
+  const title = document.createElement('h3');
+  title.textContent = 'Natal';
+  const hint = document.createElement('p');
+  hint.className = 'muted';
+  hint.id = 'natal-option-hint';
+  hint.textContent = 'Lendo a opção…';
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.className = 'solid';
+  button.id = 'natal-option-toggle';
+  button.textContent = 'Ativar';
+  button.disabled = true;
+  button.addEventListener('click', () => toggleNatalOption());
+  card.append(title, hint, button);
+  return card;
+}
+
+function natalChoicesCard() {
+  const card = document.createElement('div');
+  card.className = 'card pad natal-choices';
+  card.id = 'natal-choices';
+  const title = document.createElement('h3');
+  title.textContent = 'Escolhas de Natal';
+  const hint = document.createElement('p');
+  hint.className = 'muted';
+  hint.id = 'natal-choices-hint';
+  hint.textContent = 'Lendo as escolhas…';
+  const list = document.createElement('div');
+  list.id = 'natal-choices-list';
+  list.className = 'natal-choice-list';
+  card.append(title, hint, list);
+  return card;
+}
+
+async function loadNatalOption() {
+  const hint = document.getElementById('natal-option-hint');
+  const button = document.getElementById('natal-option-toggle');
+  if (!hint || !button) return;
+  try {
+    const data = await api('/admin/api/settings');
+    paintNatalOption(Boolean(data.settings && data.settings.natalEnabled));
+  } catch (err) {
+    hint.textContent = err.message;
+    button.disabled = true;
+  }
+}
+
+function paintNatalOption(enabled) {
+  const hint = document.getElementById('natal-option-hint');
+  const button = document.getElementById('natal-option-toggle');
+  if (!hint || !button) return;
+  hint.textContent = enabled
+    ? 'Ligado. A árvore de Natal vira um coração vermelho e a mensagem aparece quando alguém abre o app.'
+    : 'Desligado. A abertura volta a ser a Lua e o coração branco.';
+  button.textContent = enabled ? 'Desativar' : 'Ativar';
+  button.dataset.enabled = enabled ? '1' : '0';
+  button.disabled = false;
+}
+
+async function toggleNatalOption() {
+  const button = document.getElementById('natal-option-toggle');
+  if (!button || button.disabled) return;
+  const next = button.dataset.enabled !== '1';
+  button.disabled = true;
+  try {
+    const data = await api('/admin/api/settings', { method: 'PATCH', json: { natalEnabled: next } });
+    paintNatalOption(Boolean(data.settings && data.settings.natalEnabled));
+    toast(next ? 'Natal ativado.' : 'Natal desativado. A abertura voltou a ser a Lua.');
+  } catch (err) {
+    button.disabled = false;
+    toast(err.message, 'error');
+  }
+}
+
+async function loadNatalChoices() {
+  const hint = document.getElementById('natal-choices-hint');
+  const list = document.getElementById('natal-choices-list');
+  if (!hint || !list) return;
+  try {
+    const data = await api('/admin/api/natal-choices');
+    const rows = data.choices || [];
+    list.replaceChildren();
+    if (!rows.length) {
+      hint.textContent = 'Ainda não há usuários para escolher.';
+      return;
+    }
+    const answered = rows.filter((row) => row.choice).length;
+    hint.textContent = `${answered} de ${rows.length} já escolheram.`;
+    rows.forEach((row) => {
+      const item = document.createElement('div');
+      item.className = 'natal-choice-row';
+      const who = document.createElement('strong');
+      who.textContent = `@${row.username}`;
+      const choice = document.createElement('span');
+      choice.textContent = row.choice || 'Ainda não escolheu';
+      const when = document.createElement('span');
+      when.className = 'muted';
+      when.textContent = row.chosenAt ? formatDateTime(row.chosenAt) : '';
+      item.append(who, choice, when);
+      list.appendChild(item);
+    });
+  } catch (err) {
+    hint.textContent = err.message;
+  }
 }
 
 async function toggleSantaOption() {

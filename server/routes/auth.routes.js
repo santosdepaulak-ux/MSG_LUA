@@ -328,6 +328,7 @@ router.get('/me', requireAuth, (req, res) => {
       needsKey: !session.key_ok,
       needsLock: Boolean(session.key_ok && fresh.lock_hash && !session.lock_ok),
       santaEnabled: require('../app-settings').santaEnabled(),
+      natalEnabled: require('../app-settings').natalEnabled(),
       chatsSealed: require('../chat-service').chatsSealed(req.user.id),
     });
   } catch (err) {
