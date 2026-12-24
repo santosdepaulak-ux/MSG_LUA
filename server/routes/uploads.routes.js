@@ -77,10 +77,7 @@ router.get('/media/:kind/:filename', requireUnlocked, (req, res) => {
     if (!message || !chatService.isMember(message.chat_id, req.user.id)) {
       return res.status(404).json({ error: 'Arquivo não encontrado.' });
     }
-    const hidden = getDb()
-      .prepare('SELECT 1 FROM message_hidden WHERE message_id = ? AND user_id = ?')
-      .get(message.id, req.user.id);
-    if (hidden && message.sender_id !== req.user.id) {
+    if (chatService.messageHiddenFor(message, req.user.id)) {
       return res.status(404).json({ error: 'Arquivo não encontrado.' });
     }
     if (message.deleted_for_all) {
@@ -91,7 +88,7 @@ router.get('/media/:kind/:filename', requireUnlocked, (req, res) => {
       const named = getDb().prepare('SELECT content FROM messages WHERE attachment_path = ?').get(relative);
       let pretty = filename;
       try {
-        const data = JSON.parse((named && named.content) || '{}');
+        const data = JSON.parse(require('../secret-box').reveal(named && named.content) || '{}');
         if (data.name) pretty = String(data.name).replace(/["\r\n]/g, '_').slice(0, 120);
       } catch {
         pretty = filename;
@@ -112,7 +109,7 @@ router.get('/single-view/:messageId', requireUser, (req, res) => {
     if (!message || message.type !== 'single_view_photo' || message.deleted_for_all) {
       return res.status(404).json({ error: 'Foto não encontrada.' });
     }
-    if (!chatService.isMember(message.chat_id, req.user.id)) {
+    if (!chatService.isMember(message.chat_id, req.user.id) || chatService.messageHiddenFor(message, req.user.id)) {
       return res.status(404).json({ error: 'Foto não encontrada.' });
     }
     if (message.sender_id === req.user.id) {

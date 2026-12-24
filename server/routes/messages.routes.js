@@ -159,8 +159,10 @@ router.post('/chat/:chatId/media', upload.single('file'), (req, res) => {
       });
       const transcript = String(req.body.transcript || '').replace(/\s+/g, ' ').trim().slice(0, 2000);
       if (transcript) {
-        require('../db').getDb().prepare('UPDATE messages SET transcript = ? WHERE id = ?').run(transcript, message.id);
-        message = require('../db').getDb().prepare('SELECT * FROM messages WHERE id = ?').get(message.id);
+        require('../db').getDb().prepare('UPDATE messages SET transcript = ? WHERE id = ?').run(require('../secret-box').seal(transcript), message.id);
+        message = require('../secret-box').openMessage(
+          require('../db').getDb().prepare('SELECT * FROM messages WHERE id = ?').get(message.id)
+        );
       }
       scheduleBackup('áudio');
     } else if (kind === 'video') {
@@ -313,7 +315,9 @@ router.post('/chat/:chatId/sticker', (req, res) => {
 router.post('/:id/forward', (req, res) => {
   try {
     const messageId = Number(req.params.id);
-    const source = require('../db').getDb().prepare('SELECT * FROM messages WHERE id = ?').get(messageId);
+    const source = require('../secret-box').openMessage(
+      require('../db').getDb().prepare('SELECT * FROM messages WHERE id = ?').get(messageId)
+    );
     if (!source || !chatService.isMember(source.chat_id, req.user.id)) {
       return res.status(404).json({ error: 'Mensagem não encontrada.' });
     }
@@ -341,7 +345,7 @@ router.post('/:id/forward', (req, res) => {
         forwarded: true,
       });
       if (source.transcript) {
-        require('../db').getDb().prepare('UPDATE messages SET transcript = ? WHERE id = ?').run(source.transcript, message.id);
+        require('../db').getDb().prepare('UPDATE messages SET transcript = ? WHERE id = ?').run(require('../secret-box').seal(source.transcript), message.id);
         message.transcript = source.transcript;
       }
       scheduleBackup('encaminhar');
@@ -383,7 +387,9 @@ router.post('/:id/react', (req, res) => {
 router.post('/:id/edit', (req, res) => {
   try {
     const messageId = Number(req.params.id);
-    const dbMessage = require('../db').getDb().prepare('SELECT * FROM messages WHERE id = ?').get(messageId);
+    const dbMessage = require('../secret-box').openMessage(
+      require('../db').getDb().prepare('SELECT * FROM messages WHERE id = ?').get(messageId)
+    );
     if (!dbMessage || !chatService.isMember(dbMessage.chat_id, req.user.id)) {
       return res.status(404).json({ error: 'Mensagem não encontrada.' });
     }

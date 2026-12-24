@@ -7,7 +7,11 @@ router.use(requireUser);
 
 router.get('/', (req, res) => {
   try {
-    res.json({ chats: chatService.listChatsForUser(req.user.id) });
+    const chatsSealed = chatService.chatsSealed(req.user.id);
+    res.json({
+      chats: chatsSealed ? [] : chatService.listChatsForUser(req.user.id),
+      chatsSealed,
+    });
   } catch (err) {
     console.error('[chats] list', err);
     res.status(500).json({ error: 'Não foi possível carregar as conversas.' });
@@ -57,6 +61,18 @@ router.post('/group', (req, res) => {
 
 router.get('/meta/wallpapers', (_req, res) => {
   res.json({ wallpapers: require('../wallpapers').WALLPAPERS });
+});
+
+router.post('/:id/clear', (req, res) => {
+  try {
+    const chatId = Number(req.params.id);
+    chatService.clearChatForUser(chatId, req.user.id);
+    const chats = chatService.listChatsForUser(req.user.id);
+    res.json({ chat: chats.find((item) => item.id === chatId) || null });
+  } catch (err) {
+    console.error('[chats] clear', err);
+    res.status(err.status || 500).json({ error: err.status ? err.message : 'Não foi possível limpar a conversa.' });
+  }
 });
 
 router.get('/:id', (req, res) => {

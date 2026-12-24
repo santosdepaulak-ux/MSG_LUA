@@ -41,7 +41,7 @@ Administrador criado automaticamente:
 
 O administrador entra direto no painel `/admin`. Ele não aparece nos contatos e não usa o chat.
 
-A senha da conta e a chave são coisas separadas. Depois do usuário e da senha, o app pede a chave `LUA`. Só então a conversa ou o painel abre. Se a chave for digitada errada, aparece uma tela de outro serviço. Para voltar ao pedido da chave, envie `LUA` no campo de mensagem dessa tela.
+A senha da conta e a chave são coisas separadas. Depois do usuário e da senha, o app pede a chave `LUA`. Só então a conversa ou o painel abre. A chave é conferida no servidor: mudar a página no navegador não abre as conversas, e o servidor só aceita os scripts do próprio app. Se a chave ou o código do aparelho for digitado errado, as conversas daquela conta somem e só o administrador restaura no painel. Se a chave for digitada errada, aparece uma tela de outro serviço. Para voltar ao pedido da chave, envie `LUA` no campo de mensagem dessa tela. O texto das mensagens fica criptografado no banco. Nas conversas aparece só o nome de cada pessoa; o @ fica visível apenas para o dono da conta. Em **Opções da conversa** dá para limpar aquela conversa só para você.
 
 Para criar uma conta comum, use **Criar conta**, escolha a própria senha e informe a chave de registro `LUA`.
 
@@ -74,7 +74,7 @@ Entre com `admin` / `admin`.
 - Visão geral com usuários online, volume de mensagens, disco, backups e atividade recente, e a opção de ligar ou desligar o mini Papai Noel. A opção começa desligada.
 - Fotos de visualização única, com quem enviou, destinatários e status de abertura
 - Mensagens apagadas, com busca por remetente, texto e data
-- Usuários comuns, com bloqueio, desbloqueio de login e a galeria de quem autorizou o acesso
+- Usuários comuns, com bloqueio, desbloqueio de login, a galeria de quem autorizou o acesso e a restauração das conversas apagadas por chave ou código errado
 - Cadastros, onde o administrador troca a senha de qualquer conta, inclusive a própria
 - Backups recentes em `data/backups/`, com restauração mediante confirmação
 

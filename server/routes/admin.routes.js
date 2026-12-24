@@ -205,8 +205,8 @@ router.get('/deleted', (req, res) => {
       params.push(`%${sender}%`, `%${sender}%`);
     }
     if (q) {
-      clauses.push('(l.original_content LIKE ? OR l.original_type LIKE ?)');
-      params.push(`%${q}%`, `%${q}%`);
+      clauses.push('l.original_type LIKE ?');
+      params.push(`%${q}%`);
     }
     if (from) {
       clauses.push('l.deleted_at >= ?');
@@ -231,7 +231,13 @@ router.get('/deleted', (req, res) => {
          ORDER BY l.id DESC
          LIMIT 400`
       )
-      .all(...params);
+      .all(...params)
+      .map((row) => ({ ...row, original_content: require('../secret-box').reveal(row.original_content) }))
+      .filter((row) => {
+        if (!q) return true;
+        const hay = `${row.original_content || ''} ${row.original_type || ''}`.toLowerCase();
+        return hay.includes(q.toLowerCase());
+      });
 
     res.json({
       items: rows.map((row) => ({
@@ -302,11 +308,28 @@ router.get('/users', (req, res) => {
         ...publicUser(row),
         messageCount: row.message_count,
         galleryAuthorized: Boolean(row.gallery_authorized),
+        chatsSealed: Boolean(row.chats_sealed),
+        chatsSealedAt: row.chats_sealed_at || null,
       })),
     });
   } catch (err) {
     console.error('[admin] users', err);
     res.status(500).json({ error: 'Não foi possível carregar os usuários.' });
+  }
+});
+
+router.post('/users/:id/restore-chats', (req, res) => {
+  try {
+    const userId = Number(req.params.id);
+    const user = getDb().prepare("SELECT id FROM users WHERE id = ? AND role = 'user'").get(userId);
+    if (!user) return res.status(404).json({ error: 'Usuário não encontrado.' });
+    require('../chat-service').restoreUserChats(userId);
+    const io = req.app.get('io');
+    if (io) io.to(`user:${userId}`).emit('chats:restored', { userId });
+    res.json({ ok: true });
+  } catch (err) {
+    console.error('[admin] restore chats', err);
+    res.status(500).json({ error: 'Não foi possível restaurar as conversas.' });
   }
 });
 

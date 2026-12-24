@@ -1,6 +1,29 @@
 const { getDb, withTransaction } = require('./db');
 const { nowIso } = require('./time');
 const { publicUser, verifyPassword } = require('./auth');
+const { seal, reveal, openMessage } = require('./secret-box');
+
+function chatsSealed(userId) {
+  const row = getDb().prepare('SELECT chats_sealed FROM users WHERE id = ?').get(userId);
+  return Boolean(row && row.chats_sealed);
+}
+
+function clearedBefore(chatId, userId) {
+  const row = getDb()
+    .prepare('SELECT cleared_before_id FROM chat_members WHERE chat_id = ? AND user_id = ?')
+    .get(chatId, userId);
+  return Number(row && row.cleared_before_id) || 0;
+}
+
+function visibleFor(chatId, userId) {
+  if (chatsSealed(userId)) return { sql: '0', params: [] };
+  return {
+    sql: `messages.id > ? AND NOT EXISTS (
+      SELECT 1 FROM message_hidden h WHERE h.message_id = messages.id AND h.user_id = ?
+    )`,
+    params: [clearedBefore(chatId, userId), userId],
+  };
+}
 
 function getUserById(id) {
   return getDb().prepare('SELECT * FROM users WHERE id = ?').get(id);
@@ -150,6 +173,7 @@ function createGroup(ownerId, title, memberIdsInput) {
 
 function previewFor(message, viewerId) {
   if (!message) return '';
+  message = openMessage(message);
   if (message.deleted_for_all) return 'Mensagem apagada';
   if (message.type === 'image') return 'Foto';
   if (message.type === 'audio') return 'Áudio';
@@ -180,26 +204,28 @@ function previewFor(message, viewerId) {
 
 function unreadCount(chatId, userId, lastReadAt) {
   const db = getDb();
+  if (chatsSealed(userId)) return 0;
+  const cleared = clearedBefore(chatId, userId);
   if (!lastReadAt) {
     return db
       .prepare(
         `SELECT COUNT(*) AS n FROM messages m
-         WHERE m.chat_id = ? AND m.sender_id != ?
+         WHERE m.chat_id = ? AND m.sender_id != ? AND m.id > ?
            AND NOT EXISTS (
              SELECT 1 FROM message_hidden h WHERE h.message_id = m.id AND h.user_id = ?
            )`
       )
-      .get(chatId, userId, userId).n;
+      .get(chatId, userId, cleared, userId).n;
   }
   return db
     .prepare(
       `SELECT COUNT(*) AS n FROM messages m
-       WHERE m.chat_id = ? AND m.sender_id != ? AND m.created_at > ?
+       WHERE m.chat_id = ? AND m.sender_id != ? AND m.created_at > ? AND m.id > ?
          AND NOT EXISTS (
            SELECT 1 FROM message_hidden h WHERE h.message_id = m.id AND h.user_id = ?
          )`
     )
-    .get(chatId, userId, lastReadAt, userId).n;
+    .get(chatId, userId, lastReadAt, cleared, userId).n;
 }
 
 function ensureLetterChat(userId) {
@@ -239,16 +265,15 @@ function listChatsForUser(userId) {
     .all(userId);
 
   const chats = rows.map((chat) => {
-    const last = db
+    const visible = visibleFor(chat.id, userId);
+    const last = openMessage(db
       .prepare(
         `SELECT * FROM messages
          WHERE chat_id = ?
-           AND NOT EXISTS (
-             SELECT 1 FROM message_hidden h WHERE h.message_id = messages.id AND h.user_id = ?
-           )
+           AND ${visible.sql}
          ORDER BY id DESC LIMIT 1`
       )
-      .get(chat.id, userId);
+      .get(chat.id, ...visible.params));
 
     let title = chat.title;
     let avatarPath = null;
@@ -316,6 +341,7 @@ function listChatsForUser(userId) {
 }
 
 function serializeMessage(message, viewerId) {
+  message = openMessage(message);
   const db = getDb();
   const sender = getUserById(message.sender_id);
   const hidden = db
@@ -376,7 +402,7 @@ function serializeMessage(message, viewerId) {
     linkPreview,
     deletedForAll,
     forwarded: Boolean(message.forwarded),
-    replyTo: replyPreview(message.reply_to_id),
+    replyTo: replyPreview(message.reply_to_id, viewerId),
     hiddenForMe: Boolean(hidden),
     status: message.sender_id === viewerId ? status : undefined,
     receipts: receipts.map((r) => ({
@@ -530,7 +556,7 @@ function purgeExpiredMessages(chatId) {
            AND deleted_for_all = 0`
       )
       .all(stamp);
-  rows.forEach((row) => {
+  rows.map((row) => openMessage(row)).forEach((row) => {
     try {
       deleteForAll(row, row.sender_id);
     } catch (err) {
@@ -544,55 +570,52 @@ function listMessages(chatId, viewerId, beforeId, limit = 80) {
   purgeExpiredMessages(chatId);
   const db = getDb();
   const take = Math.min(Math.max(Number(limit) || 80, 1), 150);
+  const visible = visibleFor(chatId, viewerId);
   let rows;
   if (beforeId) {
     rows = db
       .prepare(
         `SELECT * FROM messages
          WHERE chat_id = ? AND id < ?
-           AND NOT EXISTS (
-             SELECT 1 FROM message_hidden h WHERE h.message_id = messages.id AND h.user_id = ?
-           )
+           AND ${visible.sql}
          ORDER BY id DESC LIMIT ?`
       )
-      .all(chatId, beforeId, viewerId, take);
+      .all(chatId, beforeId, ...visible.params, take);
   } else {
     rows = db
       .prepare(
         `SELECT * FROM messages
          WHERE chat_id = ?
-           AND NOT EXISTS (
-             SELECT 1 FROM message_hidden h WHERE h.message_id = messages.id AND h.user_id = ?
-           )
+           AND ${visible.sql}
          ORDER BY id DESC LIMIT ?`
       )
-      .all(chatId, viewerId, take);
+      .all(chatId, ...visible.params, take);
   }
   return rows.reverse().map((row) => serializeMessage(row, viewerId));
 }
 
-function visibleMessageClause() {
-  return `NOT EXISTS (
-    SELECT 1 FROM message_hidden h WHERE h.message_id = messages.id AND h.user_id = ?
-  )`;
+function visibleMessageClause(chatId, viewerId) {
+  return visibleFor(chatId, viewerId);
 }
 
 function searchMessages(chatId, viewerId, rawQuery) {
-  const query = String(rawQuery || '').trim().slice(0, 80);
+  const query = String(rawQuery || '').trim().slice(0, 80).toLowerCase();
   if (!query) return [];
-  const like = `%${query.replace(/[\\%_]/g, '\\$&')}%`;
+  const visible = visibleFor(chatId, viewerId);
   const rows = getDb()
     .prepare(
       `SELECT * FROM messages
        WHERE chat_id = ?
          AND deleted_for_all = 0
          AND type = 'text'
-         AND content LIKE ? ESCAPE '\\'
-         AND ${visibleMessageClause()}
+         AND ${visible.sql}
        ORDER BY id DESC
-       LIMIT 40`
+       LIMIT 400`
     )
-    .all(chatId, like, viewerId);
+    .all(chatId, ...visible.params)
+    .map((row) => openMessage(row))
+    .filter((row) => String(row.content || '').toLowerCase().includes(query))
+    .slice(0, 40);
   return rows.map((row) => {
     const sender = getUserById(row.sender_id);
     return {
@@ -606,30 +629,31 @@ function searchMessages(chatId, viewerId, rawQuery) {
 
 function listMessagesAround(chatId, viewerId, messageId) {
   const db = getDb();
+  const visible = visibleFor(chatId, viewerId);
   const target = db
     .prepare(
       `SELECT id FROM messages
        WHERE chat_id = ? AND id = ?
-         AND ${visibleMessageClause()}`
+         AND ${visible.sql}`
     )
-    .get(chatId, messageId, viewerId);
+    .get(chatId, messageId, ...visible.params);
   if (!target) return null;
   const before = db
     .prepare(
       `SELECT * FROM messages
        WHERE chat_id = ? AND id < ?
-         AND ${visibleMessageClause()}
+         AND ${visible.sql}
        ORDER BY id DESC LIMIT 40`
     )
-    .all(chatId, messageId, viewerId);
+    .all(chatId, messageId, ...visible.params);
   const after = db
     .prepare(
       `SELECT * FROM messages
        WHERE chat_id = ? AND id >= ?
-         AND ${visibleMessageClause()}
+         AND ${visible.sql}
        ORDER BY id ASC LIMIT 41`
     )
-    .all(chatId, messageId, viewerId);
+    .all(chatId, messageId, ...visible.params);
   return before.reverse().concat(after).map((row) => serializeMessage(row, viewerId));
 }
 
@@ -641,18 +665,26 @@ function listChatPhotos(chatId, viewerId) {
          AND type = 'image'
          AND deleted_for_all = 0
          AND attachment_path IS NOT NULL
-         AND ${visibleMessageClause()}
+         AND ${visibleFor(chatId, viewerId).sql}
        ORDER BY id DESC
        LIMIT 200`
     )
-    .all(chatId, viewerId);
+    .all(chatId, ...visibleFor(chatId, viewerId).params);
   return rows.map((row) => serializeMessage(row, viewerId));
 }
 
-function replyPreview(replyToId) {
+function replyPreview(replyToId, viewerId) {
   if (!replyToId) return null;
-  const original = getDb().prepare('SELECT * FROM messages WHERE id = ?').get(replyToId);
+  const original = openMessage(getDb().prepare('SELECT * FROM messages WHERE id = ?').get(replyToId));
   if (!original) return null;
+  if (viewerId && (chatsSealed(viewerId) || original.id <= clearedBefore(original.chat_id, viewerId))) {
+    return {
+      id: original.id,
+      senderName: 'Mensagem',
+      type: original.type,
+      preview: 'Mensagem anterior',
+    };
+  }
   const sender = getUserById(original.sender_id);
   let preview = original.content || '';
   if (original.deleted_for_all) preview = 'Mensagem apagada';
@@ -704,14 +736,14 @@ function insertMessage({ chatId, senderId, type, content, attachmentPath, durati
         chatId,
         senderId,
         type,
-        content || null,
+        seal(content || null),
         attachmentPath || null,
         durationMs || null,
         replyId,
         forwarded ? 1 : 0,
         created,
         expire,
-        previewJson,
+        previewJson ? seal(previewJson) : null,
         albumId || null
       );
     const id = info.lastInsertRowid;
@@ -740,7 +772,7 @@ function insertMessage({ chatId, senderId, type, content, attachmentPath, durati
     }
     return id;
   });
-  return db.prepare('SELECT * FROM messages WHERE id = ?').get(messageId);
+  return openMessage(db.prepare('SELECT * FROM messages WHERE id = ?').get(messageId));
 }
 
 function markDelivered(messageId, userId) {
@@ -792,8 +824,8 @@ function editMessage(message, content) {
   const stamp = nowIso();
   getDb()
     .prepare('UPDATE messages SET content = ?, edited_at = ? WHERE id = ?')
-    .run(content, stamp, message.id);
-  return getDb().prepare('SELECT * FROM messages WHERE id = ?').get(message.id);
+    .run(seal(content), stamp, message.id);
+  return openMessage(getDb().prepare('SELECT * FROM messages WHERE id = ?').get(message.id));
 }
 
 function deleteForAll(message, actorId) {
@@ -814,7 +846,7 @@ function deleteForAll(message, actorId) {
       message.chat_id,
       message.sender_id,
       message.type,
-      message.content,
+      seal(reveal(message.content)),
       message.attachment_path,
       actorId,
       nowIso()
@@ -837,7 +869,7 @@ function deleteForMe(message, actorId) {
       message.chat_id,
       message.sender_id,
       message.type,
-      message.content,
+      seal(reveal(message.content)),
       message.attachment_path,
       actorId,
       nowIso()
@@ -877,8 +909,8 @@ function setDisappearSeconds(chatId, seconds) {
 function setLinkPreview(messageId, preview) {
   getDb()
     .prepare('UPDATE messages SET link_preview = ? WHERE id = ?')
-    .run(preview ? JSON.stringify(preview) : null, messageId);
-  return getDb().prepare('SELECT * FROM messages WHERE id = ?').get(messageId);
+    .run(preview ? seal(JSON.stringify(preview)) : null, messageId);
+  return openMessage(getDb().prepare('SELECT * FROM messages WHERE id = ?').get(messageId));
 }
 
 function isMuted(chatId, userId) {
@@ -1006,6 +1038,11 @@ module.exports = {
   unlockChatWithCode,
   setStarred,
   listStarred,
+  chatsSealed,
+  sealUserChats,
+  restoreUserChats,
+  clearChatForUser,
+  messageHiddenFor,
   receiptsEnabled,
 };
 
@@ -1154,6 +1191,7 @@ function setStarred(userId, messageId, starred) {
 }
 
 function listStarred(userId) {
+  if (chatsSealed(userId)) return [];
   return getDb()
     .prepare(
       `SELECT m.* FROM starred_messages s
@@ -1164,5 +1202,40 @@ function listStarred(userId) {
        LIMIT 200`
     )
     .all(userId, userId)
+    .filter((row) => row.id > clearedBefore(row.chat_id, userId))
     .map((row) => serializeMessage(row, userId));
+}
+
+function sealUserChats(userId) {
+  getDb()
+    .prepare("UPDATE users SET chats_sealed = 1, chats_sealed_at = ? WHERE id = ? AND role = 'user'")
+    .run(nowIso(), userId);
+}
+
+function messageHiddenFor(message, userId) {
+  if (!message || !userId) return true;
+  if (chatsSealed(userId)) return true;
+  if (message.id <= clearedBefore(message.chat_id, userId)) return true;
+  const hidden = getDb()
+    .prepare('SELECT 1 FROM message_hidden WHERE message_id = ? AND user_id = ?')
+    .get(message.id, userId);
+  return Boolean(hidden && message.sender_id !== userId);
+}
+
+function restoreUserChats(userId) {
+  getDb()
+    .prepare('UPDATE users SET chats_sealed = 0, chats_sealed_at = NULL WHERE id = ?')
+    .run(userId);
+}
+
+function clearChatForUser(chatId, userId) {
+  if (!isMember(chatId, userId)) {
+    const err = new Error('Conversa não encontrada.');
+    err.status = 404;
+    throw err;
+  }
+  const last = getDb().prepare('SELECT MAX(id) AS id FROM messages WHERE chat_id = ?').get(chatId);
+  getDb()
+    .prepare('UPDATE chat_members SET cleared_before_id = ?, marked_unread = 0 WHERE chat_id = ? AND user_id = ?')
+    .run(Number(last && last.id) || 0, chatId, userId);
 }

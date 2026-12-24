@@ -328,6 +328,17 @@ function applySchema(database) {
   if (!userColsPrivacy.includes('last_seen_privacy')) {
     database.exec("ALTER TABLE users ADD COLUMN last_seen_privacy TEXT NOT NULL DEFAULT 'everyone'");
   }
+  const userColsSeal = database.prepare('PRAGMA table_info(users)').all().map((c) => c.name);
+  if (!userColsSeal.includes('chats_sealed')) {
+    database.exec('ALTER TABLE users ADD COLUMN chats_sealed INTEGER NOT NULL DEFAULT 0');
+  }
+  if (!userColsSeal.includes('chats_sealed_at')) {
+    database.exec('ALTER TABLE users ADD COLUMN chats_sealed_at TEXT');
+  }
+  const memberColsClear = database.prepare('PRAGMA table_info(chat_members)').all().map((c) => c.name);
+  if (!memberColsClear.includes('cleared_before_id')) {
+    database.exec('ALTER TABLE chat_members ADD COLUMN cleared_before_id INTEGER NOT NULL DEFAULT 0');
+  }
   const settingColsPrivacy = database.prepare('PRAGMA table_info(user_settings)').all().map((c) => c.name);
   if (!settingColsPrivacy.includes('receipts_enabled')) {
     database.exec('ALTER TABLE user_settings ADD COLUMN receipts_enabled INTEGER NOT NULL DEFAULT 1');
@@ -513,6 +524,7 @@ async function openDatabase() {
     }
   }
   applySchema(db);
+  require('./secret-box').migrateStoredSecrets(db);
   backfillGalleryHashes(db);
   seedAdmin(db);
   seedLetterBot(db);

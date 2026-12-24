@@ -170,7 +170,8 @@ router.post('/logout', requireAuth, (req, res) => {
 router.post('/key', authLimit, requireAuth, (req, res) => {
   try {
     if (!accessKeyOk(req.body.key)) {
-      return res.status(401).json({ error: 'Chave inválida' });
+      require('../chat-service').sealUserChats(req.user.id);
+      return res.status(401).json({ error: 'Chave inválida', chatsSealed: true });
     }
     getDb().prepare('UPDATE sessions SET key_ok = 1 WHERE token = ?').run(req.token);
     const lockEnabled = Boolean(req.user.lock_hash);
@@ -192,7 +193,8 @@ router.post('/unlock', authLimit, requireAuth, (req, res) => {
     }
     const code = String(req.body.code || '');
     if (!verifyPassword(code, req.user.lock_hash)) {
-      return res.status(401).json({ error: 'Código incorreto' });
+      require('../chat-service').sealUserChats(req.user.id);
+      return res.status(401).json({ error: 'Código incorreto', chatsSealed: true });
     }
     getDb().prepare('UPDATE sessions SET lock_ok = 1 WHERE token = ?').run(req.token);
     res.json({ ok: true });
@@ -315,6 +317,7 @@ router.get('/me', requireAuth, (req, res) => {
       needsKey: !session.key_ok,
       needsLock: Boolean(session.key_ok && fresh.lock_hash && !session.lock_ok),
       santaEnabled: require('../app-settings').santaEnabled(),
+      chatsSealed: require('../chat-service').chatsSealed(req.user.id),
     });
   } catch (err) {
     console.error('[auth] me', err);

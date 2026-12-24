@@ -3,6 +3,7 @@ data/*.db
 data/*.db-*
 data/backups/
 data/.jwt_secret
+data/.message_key
 data/.vapid.json
 uploads/images/*
 uploads/audio/*

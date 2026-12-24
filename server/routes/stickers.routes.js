@@ -69,11 +69,13 @@ router.post('/', upload.single('file'), (req, res) => {
 router.post('/save', (req, res) => {
   try {
     const messageId = Number(req.body.messageId);
-    const message = getDb().prepare('SELECT * FROM messages WHERE id = ?').get(messageId);
+    const message = require('../secret-box').openMessage(
+      getDb().prepare('SELECT * FROM messages WHERE id = ?').get(messageId)
+    );
     if (!message || message.type !== 'sticker' || message.deleted_for_all) {
       return res.status(404).json({ error: 'Figurinha não encontrada.' });
     }
-    if (!chatService.isMember(message.chat_id, req.user.id)) {
+    if (!chatService.isMember(message.chat_id, req.user.id) || chatService.messageHiddenFor(message, req.user.id)) {
       return res.status(404).json({ error: 'Figurinha não encontrada.' });
     }
     if (message.attachment_path && message.attachment_path.startsWith('stickers/')) {

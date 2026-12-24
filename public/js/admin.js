@@ -436,6 +436,23 @@ async function loadUsers() {
       btn.type = 'button';
       btn.className = user.blocked ? 'solid' : 'danger';
       btn.textContent = user.blocked ? 'Desbloquear' : 'Bloquear';
+      if (user.chatsSealed) {
+        const restore = document.createElement('button');
+        restore.type = 'button';
+        restore.className = 'solid';
+        restore.textContent = 'Restaurar conversas';
+        restore.addEventListener('click', async () => {
+          if (!confirm(`Restaurar as conversas de ${user.displayName}?`)) return;
+          try {
+            await api(`/admin/api/users/${user.id}/restore-chats`, { method: 'POST', json: {} });
+            toast('Conversas restauradas.');
+            await loadUsers();
+          } catch (err) {
+            toast(err.message, 'error');
+          }
+        });
+        action.appendChild(restore);
+      }
       btn.addEventListener('click', async () => {
         try {
           await api(`/admin/api/users/${user.id}/block`, { method: 'POST', json: { blocked: !user.blocked } });

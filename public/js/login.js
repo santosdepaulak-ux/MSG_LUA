@@ -43,7 +43,7 @@ function renderSavedAccounts() {
     const name = document.createElement('strong');
     name.textContent = account.displayName || account.username;
     const detail = document.createElement('small');
-    detail.textContent = account.role === 'admin' ? `@${account.username} · administrador` : `@${account.username}`;
+    detail.textContent = account.role === 'admin' ? 'administrador' : 'Conta salva neste aparelho';
     button.append(name, detail);
     button.addEventListener('click', () => activateSaved(account, button));
     savedBox.appendChild(button);

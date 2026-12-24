@@ -167,6 +167,7 @@ function renderMe() {
 
 async function refreshChats() {
   const data = await api('/api/chats');
+  state.chatsSealed = Boolean(data.chatsSealed);
   state.chats = data.chats;
   renderChatList();
   if (state.activeId) {
@@ -187,10 +188,17 @@ function renderChatList() {
       return false;
     }
     if (!q) return true;
-    const hay = `${chat.title} ${chat.peer ? chat.peer.username : ''}`.toLowerCase();
+    const hay = `${chat.title}`.toLowerCase();
     return hay.includes(q);
   });
   els.chatList.replaceChildren();
+  if (state.chatsSealed) {
+    const empty = document.createElement('div');
+    empty.className = 'empty-chat';
+    empty.textContent = 'As conversas deste aparelho foram apagadas. Só o administrador pode restaurar.';
+    els.chatList.appendChild(empty);
+    return;
+  }
   if (!items.length) {
     const empty = document.createElement('div');
     empty.className = 'empty-chat';
@@ -286,7 +294,13 @@ function connect() {
   state.socket.on('disconnect', () => {
     if (calls.active()) calls.hangup(false);
   });
-  state.socket.on('message:new', (message) => onIncoming(message));
+  state.socket.on('chats:restored', () => {
+    refreshChats().catch(() => {});
+  });
+  state.socket.on('message:new', (message) => {
+    if (state.chatsSealed) return;
+    onIncoming(message);
+  });
   state.socket.on('message:updated', (message) => {
     if (message.chatId !== state.activeId) return;
     const index = state.messages.findIndex((item) => item.id === message.id);
@@ -820,7 +834,7 @@ async function syncLetterPeople() {
   const table = document.createElement('table');
   const head = document.createElement('thead');
   const headRow = document.createElement('tr');
-  ['Nome', 'Usuário'].forEach((label) => {
+  ['Nome'].forEach((label) => {
     const cell = document.createElement('th');
     cell.textContent = label;
     headRow.appendChild(cell);
@@ -832,13 +846,13 @@ async function syncLetterPeople() {
     const term = search.value.trim().toLowerCase();
     body.replaceChildren();
     const visible = people.filter((person) => {
-      const name = `${person.displayName || ''} ${person.username || ''} ${person.self ? 'eu mim voce' : ''}`.toLowerCase();
+      const name = `${person.displayName || ''} ${person.self ? 'eu mim voce' : ''}`.toLowerCase();
       return !term || name.includes(term);
     });
     if (!visible.length) {
       const row = document.createElement('tr');
       const cell = document.createElement('td');
-      cell.colSpan = 2;
+      cell.colSpan = 1;
       cell.textContent = people.length ? 'Ninguém com esse nome.' : 'Não há outras pessoas cadastradas.';
       row.appendChild(cell);
       body.appendChild(row);
@@ -859,9 +873,7 @@ async function syncLetterPeople() {
       name.textContent = person.displayName;
       wrap.append(avatar, name);
       nameCell.appendChild(wrap);
-      const userCell = document.createElement('td');
-      userCell.textContent = `@${person.username}`;
-      row.append(nameCell, userCell);
+      row.append(nameCell);
       const choose = () => chooseLetterPerson(person);
       row.addEventListener('click', choose);
       row.addEventListener('keydown', (event) => {
@@ -1110,7 +1122,7 @@ async function saveLetterToGallery(letter) {
 function chooseLetterPerson(person) {
   if (!person || !state.activeId || state.letterChoosing) return;
   state.letterChoosing = true;
-  els.text.value = `@${person.username}`;
+  els.text.value = person.self ? 'eu' : person.displayName;
   sendText().finally(() => {
     state.letterChoosing = false;
   });
@@ -2054,7 +2066,7 @@ async function openDirectory() {
       list.replaceChildren();
       const q = search.value.trim().toLowerCase();
       state.directory
-        .filter((user) => `${user.displayName} ${user.username}`.toLowerCase().includes(q))
+        .filter((user) => `${user.displayName}`.toLowerCase().includes(q))
         .forEach((user) => {
           const btn = document.createElement('button');
           btn.className = 'user-pick';
@@ -2065,9 +2077,7 @@ async function openDirectory() {
           const label = document.createElement('div');
           const strong = document.createElement('strong');
           strong.textContent = user.displayName;
-          const small = document.createElement('div');
-          small.textContent = `@${user.username}`;
-          label.append(strong, small);
+          label.append(strong);
           btn.append(avatar, label);
           btn.addEventListener('click', async () => {
             try {
@@ -2110,7 +2120,7 @@ async function openGroupCreator() {
       avatar.className = 'avatar';
       renderAvatar(avatar, user);
       const label = document.createElement('span');
-      label.textContent = `${user.displayName} (@${user.username})`;
+      label.textContent = user.displayName;
       row.append(box, avatar, label);
       list.appendChild(row);
     });
@@ -3825,7 +3835,8 @@ document.getElementById('btn-chat-tools').addEventListener('click', (event) => {
     menuButton('Buscar na conversa', MENU_ICONS.search, run(() => document.getElementById('btn-search-chat').click())),
     menuButton('Fotos da conversa', MENU_ICONS.photos, run(() => openGallery())),
     menuButton(chat.muted ? 'Notificações' : 'Silenciar', chat.muted ? MENU_ICONS.bell : MENU_ICONS.mute, run(() => openMuteMenu(anchor))),
-    menuButton('Opções da conversa', MENU_ICONS.more, run(() => openChatOptions()))
+    menuButton('Opções da conversa', MENU_ICONS.more, run(() => openChatOptions())),
+    menuButton('Limpar conversa', MENU_ICONS.more, run(() => clearActiveChat()))
   );
   if (chat.type === 'group') {
     menu.appendChild(menuButton('Membros', MENU_ICONS.members, run(() => openMembers())));
@@ -3850,6 +3861,21 @@ async function ensureWallpapers() {
   const data = await api('/api/chats/meta/wallpapers');
   state.wallpapers = data.wallpapers || [];
   return state.wallpapers;
+}
+
+async function clearActiveChat() {
+  const chat = activeChat();
+  if (!chat) return;
+  if (!confirm('Limpar esta conversa só para você? As mensagens somem da sua tela.')) return;
+  try {
+    await api(`/api/chats/${chat.id}/clear`, { method: 'POST', json: {} });
+    state.messages = [];
+    renderMessages();
+    await refreshChats();
+    toast('Conversa limpa.');
+  } catch (err) {
+    toast(err.message, 'error');
+  }
 }
 
 function openChatOptions() {
@@ -3937,6 +3963,11 @@ function openChatOptions() {
       });
       opts.appendChild(btn);
     });
+    const clearBtn = document.createElement('button');
+    clearBtn.className = 'danger';
+    clearBtn.type = 'button';
+    clearBtn.textContent = 'Limpar conversa';
+    clearBtn.addEventListener('click', () => clearActiveChat());
     const archiveBtn = document.createElement('button');
     archiveBtn.className = 'ghost';
     archiveBtn.type = 'button';
@@ -4064,7 +4095,7 @@ function openChatOptions() {
         toast(err.message, 'error');
       }
     });
-    sheet.append(intro, pinChatBtn, unreadBtn, lockChatBtn, wishBtn, blockBtn, archiveBtn, folderLabel, folderRow, customFolder, saveCustom, themeLabel, themeRow, wpLabel, grid, disLabel, disHelp, opts);
+    sheet.append(intro, pinChatBtn, unreadBtn, lockChatBtn, wishBtn, blockBtn, clearBtn, archiveBtn, folderLabel, folderRow, customFolder, saveCustom, themeLabel, themeRow, wpLabel, grid, disLabel, disHelp, opts);
   });
 }
 
