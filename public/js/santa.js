@@ -21,6 +21,7 @@ let timer = 0;
 let stage = null;
 let pendingEntry = false;
 let hiddenAt = 0;
+let enabled = false;
 
 function pickLine() {
   const last = localStorage.getItem(LAST_LINE_KEY) || '';
@@ -233,7 +234,7 @@ function playLaugh() {
 
 async function ensureStage() {
   if (stage) return stage;
-  const { createSantaFigure } = await import('./santa-model.js?v=lua21');
+  const { createSantaFigure } = await import('./santa-model.js?v=lua22');
 
   const layer = document.createElement('div');
   layer.className = 'santa-layer hidden';
@@ -398,7 +399,8 @@ async function typeLine(bubble, text) {
 
 function interrupted() {
   return Boolean(
-    document.hidden
+    !enabled
+    || document.hidden
     || document.querySelector('.gate')
     || document.querySelector('.letter-stage')
     || document.querySelector('.lua-mini-ritual'),
@@ -406,7 +408,7 @@ function interrupted() {
 }
 
 async function playVisit(forced) {
-  if (playing) return;
+  if (!enabled || playing) return;
   if (appBusy()) {
     pendingEntry = true;
     scheduleEntry();
@@ -512,8 +514,9 @@ async function playVisit(forced) {
 
 function scheduleEntry() {
   clearTimeout(timer);
+  if (!enabled) return;
   timer = setTimeout(() => {
-    if (!pendingEntry || playing) return;
+    if (!enabled || !pendingEntry || playing) return;
     if (appBusy()) {
       scheduleEntry();
       return;
@@ -524,16 +527,34 @@ function scheduleEntry() {
 }
 
 function requestVisit() {
+  if (!enabled) return;
   pendingEntry = true;
   scheduleEntry();
 }
 
-export function startSantaVisits() {
-  if (started) return;
+export function setSantaEnabled(next) {
+  const on = Boolean(next);
+  if (enabled === on) return;
+  enabled = on;
+  if (!enabled) {
+    pendingEntry = false;
+    clearTimeout(timer);
+    if (stage) stage.hide();
+    return;
+  }
+  if (started) requestVisit();
+}
+
+export function startSantaVisits(initiallyEnabled = false) {
+  enabled = Boolean(initiallyEnabled);
+  if (started) {
+    if (enabled) requestVisit();
+    return;
+  }
   started = true;
   localStorage.removeItem('lua_santa_next_at');
   window.__luaSantaPlay = (kind) => playVisit(pickSpot(kind));
-  requestVisit();
+  if (enabled) requestVisit();
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) {
       hiddenAt = Date.now();

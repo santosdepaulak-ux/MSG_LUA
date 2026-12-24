@@ -106,10 +106,72 @@ async function loadOverview() {
     refresh.className = 'solid';
     refresh.textContent = 'Atualizar agora';
     refresh.addEventListener('click', () => loadOverview());
-    wrap.append(grid, live, stamp, refresh);
+    wrap.append(santaCard(), grid, live, stamp, refresh);
     tabs.overview.replaceChildren(wrap);
+    loadSantaOption().catch(() => {});
   } catch (err) {
     tabs.overview.textContent = err.message;
+  }
+}
+
+function santaCard() {
+  const card = document.createElement('div');
+  card.className = 'card pad santa-option';
+  card.id = 'santa-option';
+  const title = document.createElement('h3');
+  title.textContent = 'Papai Noel';
+  const hint = document.createElement('p');
+  hint.className = 'muted';
+  hint.id = 'santa-option-hint';
+  hint.textContent = 'Lendo a opção…';
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.className = 'solid';
+  button.id = 'santa-option-toggle';
+  button.textContent = 'Ativar';
+  button.disabled = true;
+  button.addEventListener('click', () => toggleSantaOption());
+  card.append(title, hint, button);
+  return card;
+}
+
+async function loadSantaOption() {
+  const hint = document.getElementById('santa-option-hint');
+  const button = document.getElementById('santa-option-toggle');
+  if (!hint || !button) return;
+  try {
+    const data = await api('/admin/api/settings');
+    paintSantaOption(Boolean(data.settings && data.settings.santaEnabled));
+  } catch (err) {
+    hint.textContent = err.message;
+    button.disabled = true;
+  }
+}
+
+function paintSantaOption(enabled) {
+  const hint = document.getElementById('santa-option-hint');
+  const button = document.getElementById('santa-option-toggle');
+  if (!hint || !button) return;
+  hint.textContent = enabled
+    ? 'Ligado. O mini Papai Noel aparece quando alguém entra no app.'
+    : 'Desligado. O mini Papai Noel só aparece se você ativar esta opção.';
+  button.textContent = enabled ? 'Desativar' : 'Ativar';
+  button.dataset.enabled = enabled ? '1' : '0';
+  button.disabled = false;
+}
+
+async function toggleSantaOption() {
+  const button = document.getElementById('santa-option-toggle');
+  if (!button || button.disabled) return;
+  const next = button.dataset.enabled !== '1';
+  button.disabled = true;
+  try {
+    const data = await api('/admin/api/settings', { method: 'PATCH', json: { santaEnabled: next } });
+    paintSantaOption(Boolean(data.settings && data.settings.santaEnabled));
+    toast(next ? 'Papai Noel ativado.' : 'Papai Noel desativado.');
+  } catch (err) {
+    button.disabled = false;
+    toast(err.message, 'error');
   }
 }
 

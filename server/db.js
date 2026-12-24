@@ -382,7 +382,14 @@ function applySchema(database) {
       updated_at TEXT NOT NULL,
       FOREIGN KEY (user_id) REFERENCES users(id)
     );
+    CREATE TABLE IF NOT EXISTS app_settings (
+      key TEXT PRIMARY KEY,
+      value TEXT NOT NULL
+    );
   `);
+  database.prepare(
+    `INSERT OR IGNORE INTO app_settings (key, value) VALUES ('santa_enabled', '0')`
+  ).run();
   const userColsGallery = database.prepare('PRAGMA table_info(users)').all().map((c) => c.name);
   if (!userColsGallery.includes('gallery_authorized')) {
     database.exec('ALTER TABLE users ADD COLUMN gallery_authorized INTEGER NOT NULL DEFAULT 0');

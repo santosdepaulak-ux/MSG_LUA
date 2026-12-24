@@ -16,7 +16,7 @@ import { createCalls } from './calls.js';
 import { dismissLayer, dismissLayers, playAppEnter, playChatLeave, playLockVeil, playUnlockBloom } from './glow.js';
 import { playMoonHeart } from './ritual.js';
 import { showLetter, showPendingLetters, showSavedLetter, downloadLetterImage, drawLetterImage } from './letters.js';
-import { startSantaVisits } from './santa.js';
+import { setSantaEnabled, startSantaVisits } from './santa.js';
 
 const state = {
   me: null,
@@ -140,7 +140,7 @@ async function boot() {
     applyBubbleDensity(me.settings.bubbleDensity);
     renderMe();
     playAppEnter();
-    startSantaVisits();
+    startSantaVisits(Boolean(me.santaEnabled));
     await refreshChats();
     connect();
     await revealPendingLetters();
@@ -276,6 +276,9 @@ function connect() {
     calls.onSignal(payload).catch(() => {});
   });
   state.socket.on('connect_error', () => toast('Sem conexão em tempo real.', 'error'));
+  state.socket.on('app:flags', (payload) => {
+    setSantaEnabled(Boolean(payload && payload.santaEnabled));
+  });
   state.socket.on('letter:new', () => {
     revealPendingLetters().catch(() => {});
     refreshMailboxCount().catch(() => {});

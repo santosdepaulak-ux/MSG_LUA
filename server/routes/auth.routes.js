@@ -314,6 +314,7 @@ router.get('/me', requireAuth, (req, res) => {
       token: req.token,
       needsKey: !session.key_ok,
       needsLock: Boolean(session.key_ok && fresh.lock_hash && !session.lock_ok),
+      santaEnabled: require('../app-settings').santaEnabled(),
     });
   } catch (err) {
     console.error('[auth] me', err);

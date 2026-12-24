@@ -7,6 +7,7 @@ const { publicUser } = require('../auth');
 const chatService = require('../chat-service');
 const { resolveUpload, resolveSingleView, resolveGalleryFile, contentTypeFor } = require('../media');
 const { listBackupFiles, resolveBackupFile, backupBeforeChange, restoreBackupFile } = require('../backup');
+const { publicFlags, setSantaEnabled } = require('../app-settings');
 
 const router = express.Router();
 router.use(requireAdmin);
@@ -23,6 +24,30 @@ function sendStream(res, filePath, mime, downloadName) {
   }
   fs.createReadStream(filePath).pipe(res);
 }
+
+router.get('/settings', (_req, res) => {
+  try {
+    res.json({ settings: publicFlags() });
+  } catch (err) {
+    console.error('[admin] settings', err);
+    res.status(500).json({ error: 'Não foi possível ler as opções do app.' });
+  }
+});
+
+router.patch('/settings', (req, res) => {
+  try {
+    if (typeof req.body?.santaEnabled !== 'boolean') {
+      return res.status(400).json({ error: 'Informe se o Papai Noel fica ligado ou desligado.' });
+    }
+    const santaEnabled = setSantaEnabled(req.body.santaEnabled);
+    const io = req.app.get('io');
+    if (io) io.emit('app:flags', { santaEnabled });
+    res.json({ settings: { santaEnabled } });
+  } catch (err) {
+    console.error('[admin] settings save', err);
+    res.status(500).json({ error: 'Não foi possível salvar a opção do Papai Noel.' });
+  }
+});
 
 router.get('/overview', (req, res) => {
   try {
