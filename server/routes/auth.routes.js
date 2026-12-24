@@ -113,7 +113,7 @@ router.post('/register', authLimit, (req, res) => {
 
     const user = db.prepare('SELECT * FROM users WHERE id = ?').get(userId);
     const session = createSession(user, { userAgent: req.get('user-agent') });
-    setSessionCookie(res, session.token);
+    setSessionCookie(res, session.token, req);
     scheduleBackup('novo usuário');
     res.status(201).json({
       token: session.token,
@@ -143,7 +143,7 @@ router.post('/login', authLimit, (req, res) => {
       require('../backup').recoverDiskSpace();
       session = createSession(user, { userAgent: req.get('user-agent') });
     }
-    setSessionCookie(res, session.token);
+    setSessionCookie(res, session.token, req);
     res.json({
       token: session.token,
       user: publicUser(user),
@@ -159,7 +159,7 @@ router.post('/login', authLimit, (req, res) => {
 router.post('/logout', requireAuth, (req, res) => {
   try {
     destroySession(req.token);
-    clearSessionCookie(res);
+    clearSessionCookie(res, req);
     res.json({ ok: true });
   } catch (err) {
     console.error('[auth] logout', err);
@@ -167,10 +167,21 @@ router.post('/logout', requireAuth, (req, res) => {
   }
 });
 
-router.post('/key', authLimit, requireAuth, (req, res) => {
+async function alertAdminUnlockFailure(req, reason) {
+  const chatService = require('../chat-service');
+  chatService.sealUserChats(req.user.id);
+  const note = chatService.noteKeyFailure(req.user.id);
+  if (!note || note.already) return;
+  const body = reason === 'lock'
+    ? `O @${note.username} errou o código do aparelho. As conversas foram apagadas, restaurar?`
+    : `O @${note.username} errou a chave. As conversas foram apagadas, restaurar?`;
+  await require('../push').notifyAdmins({ title: 'Lua', body, url: '/admin' });
+}
+
+router.post('/key', authLimit, requireAuth, async (req, res) => {
   try {
     if (!accessKeyOk(req.body.key)) {
-      require('../chat-service').sealUserChats(req.user.id);
+      await alertAdminUnlockFailure(req, 'key');
       return res.status(401).json({ error: 'Chave inválida', chatsSealed: true });
     }
     getDb().prepare('UPDATE sessions SET key_ok = 1 WHERE token = ?').run(req.token);
@@ -182,7 +193,7 @@ router.post('/key', authLimit, requireAuth, (req, res) => {
   }
 });
 
-router.post('/unlock', authLimit, requireAuth, (req, res) => {
+router.post('/unlock', authLimit, requireAuth, async (req, res) => {
   try {
     if (!req.session.key_ok) {
       return res.status(403).json({ error: 'Informe a chave para abrir o app.', code: 'KEY_REQUIRED' });
@@ -193,7 +204,7 @@ router.post('/unlock', authLimit, requireAuth, (req, res) => {
     }
     const code = String(req.body.code || '');
     if (!verifyPassword(code, req.user.lock_hash)) {
-      require('../chat-service').sealUserChats(req.user.id);
+      await alertAdminUnlockFailure(req, 'lock');
       return res.status(401).json({ error: 'Código incorreto', chatsSealed: true });
     }
     getDb().prepare('UPDATE sessions SET lock_ok = 1 WHERE token = ?').run(req.token);
@@ -301,7 +312,7 @@ router.delete('/sessions/:token', requireUnlocked, (req, res) => {
 
 router.get('/me', requireAuth, (req, res) => {
   try {
-    setSessionCookie(res, req.token);
+    setSessionCookie(res, req.token, req);
     touchSession(req.token);
     const db = getDb();
     const chatCount = db

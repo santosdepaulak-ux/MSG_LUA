@@ -148,17 +148,31 @@ function publicUser(user) {
   };
 }
 
-function setSessionCookie(res, token) {
-  res.cookie(COOKIE_NAME, token, {
+function requestIsHttps(req) {
+  if (!req) return false;
+  if (req.secure) return true;
+  const proto = String(req.get('x-forwarded-proto') || '').split(',')[0].trim().toLowerCase();
+  return proto === 'https';
+}
+
+function sessionCookieOptions(req) {
+  return {
     httpOnly: true,
     sameSite: 'lax',
+    secure: requestIsHttps(req),
     path: '/',
+  };
+}
+
+function setSessionCookie(res, token, req) {
+  res.cookie(COOKIE_NAME, token, {
+    ...sessionCookieOptions(req),
     maxAge: SESSION_DAYS * 24 * 60 * 60 * 1000,
   });
 }
 
-function clearSessionCookie(res) {
-  res.clearCookie(COOKIE_NAME, { path: '/' });
+function clearSessionCookie(res, req) {
+  res.clearCookie(COOKIE_NAME, sessionCookieOptions(req));
 }
 
 function requireAuth(req, res, next) {

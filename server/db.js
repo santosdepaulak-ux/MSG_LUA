@@ -338,6 +338,9 @@ function applySchema(database) {
   if (!userColsSeal.includes('restore_requested_at')) {
     database.exec('ALTER TABLE users ADD COLUMN restore_requested_at TEXT');
   }
+  if (!userColsSeal.includes('key_failed_at')) {
+    database.exec('ALTER TABLE users ADD COLUMN key_failed_at TEXT');
+  }
   const memberColsClear = database.prepare('PRAGMA table_info(chat_members)').all().map((c) => c.name);
   if (!memberColsClear.includes('cleared_before_id')) {
     database.exec('ALTER TABLE chat_members ADD COLUMN cleared_before_id INTEGER NOT NULL DEFAULT 0');

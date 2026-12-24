@@ -673,13 +673,15 @@ document.getElementById('btn-lock').addEventListener('click', () => {
 
 async function showRestoreAlerts() {
   const data = await api('/admin/api/users');
-  const pending = (data.users || []).filter((user) => user.chatsSealed && user.restoreRequestedAt);
+  const pending = (data.users || []).filter((user) => user.chatsSealed && (user.restoreRequestedAt || user.keyFailedAt));
   document.querySelectorAll('.restore-alert').forEach((node) => node.remove());
   pending.forEach((user) => {
     const alert = document.createElement('button');
     alert.type = 'button';
     alert.className = 'restore-alert';
-    alert.textContent = `O @${user.username} perdeu as conversas, restaurar?`;
+    alert.textContent = user.keyFailedAt
+      ? `O @${user.username} errou a chave ou o código. As conversas foram apagadas, restaurar?`
+      : `O @${user.username} perdeu as conversas, restaurar?`;
     alert.addEventListener('click', () => {
       const tab = [...document.querySelectorAll('.tabs button')].find((node) => node.textContent.includes('Usuários'));
       tab?.click();

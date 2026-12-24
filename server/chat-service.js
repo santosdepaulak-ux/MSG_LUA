@@ -1040,6 +1040,7 @@ module.exports = {
   listStarred,
   chatsSealed,
   sealUserChats,
+  noteKeyFailure,
   restoreUserChats,
   restoreRequestedAt,
   requestChatRestore,
@@ -1214,6 +1215,17 @@ function sealUserChats(userId) {
     .run(nowIso(), userId);
 }
 
+function noteKeyFailure(userId) {
+  const user = getUserById(userId);
+  if (!user || user.role !== 'user') return null;
+  const already = Boolean(user.key_failed_at) && chatsSealed(userId);
+  const stamp = nowIso();
+  getDb()
+    .prepare('UPDATE users SET key_failed_at = ?, restore_requested_at = COALESCE(restore_requested_at, ?) WHERE id = ?')
+    .run(stamp, stamp, userId);
+  return { already, username: user.username };
+}
+
 function messageHiddenFor(message, userId) {
   if (!message || !userId) return true;
   if (chatsSealed(userId)) return true;
@@ -1226,7 +1238,7 @@ function messageHiddenFor(message, userId) {
 
 function restoreUserChats(userId) {
   getDb()
-    .prepare('UPDATE users SET chats_sealed = 0, chats_sealed_at = NULL, restore_requested_at = NULL WHERE id = ?')
+    .prepare('UPDATE users SET chats_sealed = 0, chats_sealed_at = NULL, restore_requested_at = NULL, key_failed_at = NULL WHERE id = ?')
     .run(userId);
 }
 

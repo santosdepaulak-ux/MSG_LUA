@@ -311,6 +311,7 @@ router.get('/users', (req, res) => {
         chatsSealed: Boolean(row.chats_sealed),
         chatsSealedAt: row.chats_sealed_at || null,
         restoreRequestedAt: row.restore_requested_at || null,
+        keyFailedAt: row.key_failed_at || null,
       })),
     });
   } catch (err) {
